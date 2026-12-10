@@ -227,6 +227,24 @@ def train(
     return run_dir
 
 
+# Options named after the highway-env reward weights they set.
+REWARD_OPTIONS = ("collision_reward", "high_speed_reward", "right_lane_reward")
+
+
+def env_config_from_args(args: argparse.Namespace) -> dict:
+    """ENV_CONFIG with this run's command line options applied."""
+    env_config = {} if args.default_reward else dict(config.ENV_CONFIG)
+    for name in REWARD_OPTIONS:
+        value = getattr(args, name)
+        if value is not None:
+            env_config[name] = value
+    if args.decisions_per_second is not None:
+        env_config.update(config.decision_rate_config(args.decisions_per_second))
+    if args.x_range is not None:
+        env_config["observation"] = config.observation_with_x_range(args.x_range)
+    return env_config
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -262,19 +280,7 @@ if __name__ == "__main__":
     parser.add_argument("--hypothesis", required=True, help="What this run should show.")
     parser.add_argument("--change", required=True, help="What differs from the run it builds on.")
     args = parser.parse_args()
-    if args.default_reward:
-        config.ENV_CONFIG = {}
-    if args.collision_reward is not None:
-        config.ENV_CONFIG = {**config.ENV_CONFIG, "collision_reward": args.collision_reward}
-    if args.high_speed_reward is not None:
-        config.ENV_CONFIG = {**config.ENV_CONFIG, "high_speed_reward": args.high_speed_reward}
-    if args.right_lane_reward is not None:
-        config.ENV_CONFIG = {**config.ENV_CONFIG, "right_lane_reward": args.right_lane_reward}
-    if args.decisions_per_second is not None:
-        config.ENV_CONFIG = {**config.ENV_CONFIG, **config.decision_rate_config(args.decisions_per_second)}
-    if args.x_range is not None:
-        observation = config.observation_with_x_range(args.x_range)
-        config.ENV_CONFIG = {**config.ENV_CONFIG, "observation": observation}
+    config.ENV_CONFIG = env_config_from_args(args)
     algo = args.algo
     if args.resume:
         if not args.resume.is_file():
