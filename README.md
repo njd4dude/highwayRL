@@ -50,8 +50,9 @@ compare across rewards, unlike `eval/mean_reward`.
 ## Experiments
 
 Every run tests one idea. `train.py` requires a name, hypothesis and change,
-and adds an entry to [EXPERIMENTS.md](EXPERIMENTS.md); fill in its conclusion
-after looking at the results. That file is tracked by git, while `runs/` isn't.
+and adds an entry to [RUN_LOG.md](RUN_LOG.md); fill in its conclusion after
+looking at the results, and update the findings and ranking in
+[EXPERIMENTS.md](EXPERIMENTS.md). Both are tracked by git, while `runs/` isn't.
 
 Everything from a run stays in its folder:
 
@@ -75,7 +76,8 @@ Folders ending in `_chain` hold a run and its `--resume` continuations, so
 | File              | Purpose                                                  |
 |-------------------|----------------------------------------------------------|
 | `config.py`       | All settings: env id, DQN and PPO hyperparameters, eval and video |
-| `EXPERIMENTS.md`  | Hypothesis, change, result and conclusion of every run   |
+| `EXPERIMENTS.md`  | Best model, findings, open questions and the ranking     |
+| `RUN_LOG.md`      | Hypothesis, change, result and conclusion of every run   |
 | `train.py`        | Trains DQN or PPO, keeping the best-scoring model under `runs/` |
 | `evaluate.py`     | Scores a run: reward, steps survived, crash rate         |
 | `record_video.py` | Saves `.mp4` replays of a run                            |
@@ -91,7 +93,8 @@ Folders ending in `_chain` hold a run and its `--resume` continuations, so
   `record_video.py` use the best one. The eval that picks it is only 24
   episodes, so its score runs a little high: trust the final eval in `run.txt`.
 - `crash_rate` counts episodes that ended before step 40.
-- Results and the current ranking are in [EXPERIMENTS.md](EXPERIMENTS.md).
+- Findings and the current ranking are in [EXPERIMENTS.md](EXPERIMENTS.md), and
+  every run's details in [RUN_LOG.md](RUN_LOG.md).
 - Fixed-action baselines over 200 episodes, with the default reward: always `SLOWER` scores 28.09 with
   0% crashes, always `IDLE` 16.06 with 94%, always `FASTER` 8.86 with 100%. A
   model has to beat 28.09 to be driving better than crawling along.

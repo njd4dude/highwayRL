@@ -9,6 +9,10 @@ Usage:
 Runs are scored on the reward they trained with by default. Mean speed, distance
 and crash rate don't depend on the reward, so they compare across all runs. Each
 score is added to `eval.txt` in the run folder.
+
+Every score replays the same starting traffic layouts (from `--seed`, 0 by
+default), so models are compared on the same roads and the same model always
+scores the same. Scores before 2026-12-10 used fresh random traffic each time.
 """
 
 import argparse
@@ -24,6 +28,7 @@ import numpy as np
 from stable_baselines3 import DQN, PPO
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.evaluation import evaluate_policy
+from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import SubprocVecEnv
 
 gym.register_envs(highway_env)
@@ -38,6 +43,37 @@ def make_envs(seed: int | None = None):
         vec_env_cls=SubprocVecEnv,
         env_kwargs=dict(config=config.ENV_CONFIG),
     )
+
+
+class FixedLayouts(gym.Wrapper):
+    """Starts each episode from the next seed in a fixed sequence: first, first + step, ...
+
+    The traffic is random only when an episode starts, so the same seed gives the
+    same starting layout, whatever seed the caller asks for.
+    """
+
+    def __init__(self, env: gym.Env, first: int, step: int):
+        super().__init__(env)
+        self.next_seed = first
+        self.step_size = step
+
+    def reset(self, *, seed=None, options=None):
+        seed, self.next_seed = self.next_seed, self.next_seed + self.step_size
+        return self.env.reset(seed=seed, options=options)
+
+
+def make_eval_envs(first_seed: int):
+    """Parallel copies that replay the same traffic layouts on every call.
+
+    Copy i plays seeds first_seed + i, + i + N_ENVS, ..., so a given number of
+    episodes always covers the same layouts while N_ENVS stays the same.
+    """
+    env_id, env_config, n_envs = config.ENV_ID, dict(config.ENV_CONFIG), config.N_ENVS
+
+    def maker(index: int):
+        return lambda: Monitor(FixedLayouts(gym.make(env_id, config=env_config), first_seed + index, n_envs))
+
+    return SubprocVecEnv([maker(index) for index in range(n_envs)])
 
 
 def latest_run() -> Path:
@@ -108,8 +144,8 @@ class DrivingStats:
         }
 
 
-def score(model: DQN | PPO, episodes: int = config.EVAL_EPISODES) -> dict:
-    env = make_envs()
+def score(model: DQN | PPO, episodes: int = config.EVAL_EPISODES, seed: int = config.EVAL_SEED) -> dict:
+    env = make_eval_envs(seed)
     stats = DrivingStats(env.num_envs)
     rewards, lengths = evaluate_policy(
         model,
@@ -142,6 +178,12 @@ if __name__ == "__main__":
     parser.add_argument("run_dir", nargs="?", help="Run folder. Defaults to the newest.")
     parser.add_argument("--episodes", type=int, default=config.EVAL_EPISODES)
     parser.add_argument("--model", type=Path, help="A .zip to score instead of the run's best_model.zip.")
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=config.EVAL_SEED,
+        help="First traffic layout. Keep the default so every model drives the same roads.",
+    )
     parser.add_argument("--config-reward", action="store_true", help="Use config.py's reward, not the run's own.")
     args = parser.parse_args()
 
@@ -151,9 +193,9 @@ if __name__ == "__main__":
     print(f"Scoring {run_dir} over {args.episodes} episodes...")
     if args.model and not args.model.is_file():
         parser.error(f"--model file not found: {args.model}")
-    result = describe(score(load_best(run_dir, args.model), args.episodes))
+    result = describe(score(load_best(run_dir, args.model), args.episodes, args.seed))
     print(result)
     stamp = datetime.now().isoformat(timespec="minutes")
     with (run_dir / "eval.txt").open("a", encoding="utf-8") as log:
         model_note = f"  model={args.model.as_posix()}" if args.model else ""
-        log.write(f"{stamp}{model_note}  episodes={args.episodes}  reward={config.ENV_CONFIG}  {result}\n")
+        log.write(f"{stamp}{model_note}  episodes={args.episodes}  seed={args.seed}  reward={config.ENV_CONFIG}  {result}\n")

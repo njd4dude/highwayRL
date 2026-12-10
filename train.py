@@ -27,7 +27,7 @@ Step counts carry on from the saved model. A resumed DQN reloads the run's
 before that was saved, start with an empty buffer.
 
 Each run writes a unique folder under `runs/` and adds an entry to
-EXPERIMENTS.md. Ctrl+C stops early and still saves. Watch it with
+RUN_LOG.md. Ctrl+C stops early and still saves. Watch it with
 `tensorboard --logdir runs`.
 """
 
@@ -45,7 +45,7 @@ from stable_baselines3.common.buffers import ReplayBuffer
 from stable_baselines3.common.save_util import load_from_pkl
 import numpy as np
 
-from evaluate import DrivingStats, describe, load_best, make_envs, run_algo, score
+from evaluate import DrivingStats, describe, load_best, make_envs, make_eval_envs, run_algo, score
 
 MODELS = {"dqn": DQN, "ppo": PPO}
 
@@ -133,7 +133,7 @@ def _add_experiment(run_dir: Path, results: dict, hypothesis: str, change: str) 
         f"- **Result:** {describe(results)} ({config.EVAL_EPISODES} episodes)\n"
         "- **Conclusion:** TODO\n"
     )
-    with Path(config.EXPERIMENTS_FILE).open("a", encoding="utf-8") as log:
+    with Path(config.RUN_LOG_FILE).open("a", encoding="utf-8") as log:
         log.write(entry)
 
 
@@ -158,7 +158,7 @@ def train(
     print(f"Run folder: {run_dir}")
 
     env = make_envs(seed)
-    eval_env = make_envs(None if seed is None else seed + 1000)
+    eval_env = make_eval_envs(config.TRAIN_EVAL_SEED)
     overrides = {"learning_rate": learning_rate} if learning_rate else {}
     if gamma is not None:
         overrides["gamma"] = gamma

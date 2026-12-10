@@ -91,6 +91,11 @@ def decision_rate_config(decisions: int) -> dict:
 
 # --- Evaluation ---
 EVAL_EPISODES = 48  # final score, also used by evaluate.py
+# Scores replay the same starting traffic every time, so models are compared on
+# the same roads. Mid-training evals use a different set, so the layouts that
+# pick best_model.zip aren't the ones it's then scored on.
+EVAL_SEED = 0
+TRAIN_EVAL_SEED = 100_000
 # Mid-training evals pick best_model.zip. 24 episodes misjudged checkpoints by 15
 # to 20 points of crash rate, so they use 48 (a multiple of the 12 envs), half as
 # often, for the same eval time.
@@ -101,10 +106,10 @@ EPISODE_SECONDS = 40  # highway-v0's "duration"; shorter episodes crashed
 # --- Saving ---
 # Each run writes runs/<timestamp>_<algo>_<name>/ with best_model.zip (top
 # mid-training eval), model.zip (the last step), run.txt, TensorBoard logs under
-# tb/, and later eval.txt and videos/. runs/ is gitignored, so EXPERIMENTS.md
-# keeps the tracked record of what each run tested.
+# tb/, and later eval.txt and videos/. runs/ is gitignored, so RUN_LOG.md keeps
+# the tracked record of what each run tested, and EXPERIMENTS.md summarizes it.
 RUNS_FOLDER = "runs"
-EXPERIMENTS_FILE = "EXPERIMENTS.md"
+RUN_LOG_FILE = "RUN_LOG.md"
 CHECKPOINT_STEPS = 5_000
 
 # What differs per algorithm. PPO takes far more steps, so it evals less often.
