@@ -9,14 +9,21 @@ in [RUN_LOG.md](RUN_LOG.md), where `train.py` adds new runs.
 
 ## Best model
 
-`raw_crash2/penalty2_chain/20261108_190824_dqn_320k-penalty2-lr25-buffer50k-resumed`: 1,107 m, 14% crashes,
-29.8 m/s over 200 episodes. DQN, no normalizing, -2 crash, gamma 0.8, learning
-rate 2.5e-4, 50,000-step buffer, 320k steps in a chain of resumes. It's tied with
-the model it was resumed from, `raw_crash2/penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed`
-(1,102 m, 14%).
+There's no single best model: the leaders are tied within scoring noise. Scored
+on the same 200 fixed layouts on 2026-12-10, the 240k-penalty2-lr25 model and the
+six models trained on from it all went 1,053 to 1,098 m with 14% to 20% crashes
+(see Fixed-layout scores under Ranking). They're DQN, no normalizing, -2 crash,
+gamma 0.8, learning rate 2.5e-4, after 240k to 320k steps in a chain of resumes.
 
-It already drives at top speed, so crashes cost nearly all of the missing 93 m:
-its episodes last 37.2 of 40 steps, and the 2.8 lost steps are about 84 m.
+The farthest on those layouts is
+`raw_crash2/penalty2_chain/20261109_102942_dqn_320k-penalty2-lr25-buffer50k-seed1-resumed`:
+1,098 m, 14% crashes, 29.8 m/s. The model they all started from,
+`raw_crash2/penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed`,
+went 1,083 m with 18%, so 80k more steps didn't clearly help any of them.
+
+They already drive at top speed, so crashes cost nearly all of the missing
+distance: the farthest one's episodes last 36.8 of 40 steps, and the 3.2 lost
+steps are about 95 of its missing 102 m.
 
 ## Starting recipe
 
@@ -28,9 +35,9 @@ The settings to build new experiments on, and how sure each one is:
 | Reward | No normalizing, -2 crash, defaults otherwise (0.4 speed, 0.1 right lane) | Shown over normalizing at 40k and 80k on 3 seeds; -2 against -5 is one run |
 | Gamma | 0.8 | 0.9 was no better (one run); 0.99 was unstable |
 | Learning rate | 5e-4 to 160k, then 2.5e-4 | One chain; the drop came with 80k more steps, so they aren't separated |
-| Replay buffer | 15k, or 50k from 240k on | 50k is unresolved; see Next experiments 1 |
+| Replay buffer | 15k, or 50k from 240k on | 50k slightly ahead on 3 runs against 2, within noise |
 | Decisions a second | 1 | 2 was no better (one run) |
-| Training | About 240k steps, resuming from `model.zip` with its replay buffer | One chain; it levelled off at 240k |
+| Training | About 240k steps, resuming from `model.zip` with its replay buffer | One chain; 80k more on 6 branches didn't clearly help |
 | Scoring | `best_model.zip` over 200 episodes on the fixed layouts | Fixed layouts since 2026-12-10 |
 
 To start from the best point rather than from scratch, resume
@@ -49,8 +56,10 @@ To start from the best point rather than from scratch, resume
   (`dqn_40k` and `40k-default-reward-repeat`). One run per setting can't show a
   difference; compare over 3 seeds.
 - **Fixed traffic from 2026-12-10:** `evaluate.py` now replays the same starting
-  layouts (seed 0), so models are compared on the same roads. Earlier scores used
-  fresh random traffic each time.
+  layouts (seeds 0 to 199 for 200 episodes), so models are compared on the same
+  roads. Earlier scores used fresh random traffic each time, and the same model
+  can score differently on the two: the original buffer50k model went from 14% to
+  20% crashes.
 
 ## Findings
 
@@ -88,8 +97,10 @@ scoring noise; "one run" means a single run each, so it could be luck.
 - **Halving the learning rate after the plateau helped, mixed with extra steps
   (one run).** 160k to 240k at 2.5e-4 gave 14% and 1,102 m. The same change helped
   the 2 decisions a second chain (34% to 24%) but not the default reward chain
-  (23% to 25%). Another 80k at 2.5e-4 (24%) or 1.25e-4 (18%) didn't improve on
-  14%, so that chain has levelled off.
+  (23% to 25%). Another 80k at 2.5e-4 or 1.25e-4, with a 15k or 50k buffer, on
+  six branches, didn't clearly improve on it: on the fixed layouts the start
+  scored 18% and 1,083 m, and the branches 14% to 20% and 1,053 to 1,098 m. That
+  chain has levelled off.
 - **Resuming with an empty replay buffer caused no dip** (`80k-penalty2-resumed`).
 - **The last model can be much worse than the best one**, so runs keep
   `best_model.zip` from mid-training evals. Those evals have used 48 episodes
@@ -97,11 +108,15 @@ scoring noise; "one run" means a single run each, so it could be luck.
 
 **Replay buffer**
 
-- **50k against 15k: unresolved.** On the original run, 50k gave 14% and 1,107 m
-  against 15k's 24% and 1,056 m over the same 80k steps. Repeats on seed 1 went
-  the other way (15k 21% and 1,080 m, 50k 25% and 1,044 m), and seed 2 with 15k
-  gave 29% and 1,014 m, but these are 48-episode scores. Seed 2 with 50k stopped
-  at about 305k of 320k and was never scored.
+- **50k against 15k: no clear difference (3 runs against 2).** All trained 80k
+  more steps from the same 240k model, then scored on the same 200 fixed layouts.
+  50k: 20%, 14% and 16% crashes, 1,066, 1,098 and 1,093 m, averaging 17% and
+  1,086 m. 15k: 20% and 20%, 1,070 and 1,053 m, averaging 20% and 1,062 m. 50k
+  is a little ahead, but by less than scoring noise. The original run's lead (14%
+  against 24%) was mostly luck of its random traffic: on the fixed layouts it
+  scored 20%. One 50k run stopped at about 305k of 320k and was scored from its
+  `best_model.zip`. The earlier 15k run without a set seed, `320k-penalty2-lr25`
+  (24% on random traffic), wasn't rescored.
 
 **DQN settings that didn't help**
 
@@ -134,24 +149,24 @@ scoring noise; "one run" means a single run each, so it could be luck.
 
 ## Next experiments, ranked
 
-Ranked by how much distance each could gain for its cost. Crashes cost about 84
-of the best model's missing 93 m, so anything aimed at crashes comes first.
+Ranked by how much distance each could gain for its cost. Crashes cost about 95
+of the farthest model's missing 102 m, so anything aimed at crashes comes first.
 Training runs at about 32 steps a second, so 80k steps take about 45 minutes,
 and a 200-episode score about 4 minutes.
 
-1. **Rescore on the fixed layouts (about 30 minutes, no training).** Score the
-   top 3 runs and the four 2026-11-09 buffer repeats over 200 episodes. This
-   puts the ranking's leaders on the same roads and settles whether the 50k
-   buffer is a real gain. Seed 2 with 50k stopped at about 305k and can only be
-   scored from its `best_model.zip`, so mark it as incomplete.
-2. **Watch how the best model crashes (no training).** It crashed on 6 of the 48
+1. **Done 2026-12-10: rescored on the fixed layouts.** The leaders tie within
+   noise, and the 50k buffer is at most a small gain. See Fixed-layout scores
+   under Ranking.
+2. **Watch how the leading models crash (no training).** The original buffer50k
+   model, `320k-penalty2-lr25-buffer50k-resumed`, crashed on 6 of the first 48
    layouts (11, 12, 13, 30, 36 and 46). Their videos are in its `videos/` folder,
    named like `layout-11_crashed_1.62.mp4`. Whether the crashes come from its own
    lane changes, cars cutting in, or closing too fast on a slower car decides
    what to try in 3.
 3. **A change aimed at those crashes (about 45 minutes a seed).** Resume
    `240k-penalty2-lr25`'s `model.zip` for 80k steps with one change on 2 seeds,
-   against the 15k-buffer repeats as the control. Candidates, depending on the
+   against the 15k and 50k repeats as the control (17% to 20% crashes on the
+   fixed layouts). Candidates, depending on the
    videos: a lane change penalty, seeing more cars or farther ahead, or a bigger
    crash penalty.
 4. **A reward that pays for distance (about 45 minutes a seed).** No right lane
@@ -159,15 +174,33 @@ and a 200-episode score about 4 minutes.
    metres covered. It also answers whether the right lane reward matters, which
    one seed left open. Resumed the same way as 3, on 2 seeds.
 5. **Check the recipe isn't luck (about 2 hours a seed).** The best chain is one
-   run. Rebuilding it from scratch to 240k on 2 more seeds shows whether 14%
-   crashes is repeatable. Expensive, so do it once 1 to 4 have picked the
+   run. Rebuilding it from scratch to 240k on 2 more seeds shows whether about
+   18% crashes is repeatable. Expensive, so do it once 1 to 4 have picked the
    settings to repeat.
 6. **2 decisions a second with a 30k buffer (about 2 hours).** Agreed as
    `240k-default-2hz-buffer30k-seed2`, not yet run. Low priority: the 2 a second
-   chain is behind (1,069 m against 1,107 m), and this only tests whether its
+   chain is behind (1,069 m against about 1,100 m on random traffic), and this only tests whether its
    buffer held it back.
 
 ## Ranking
+
+### Fixed-layout scores
+
+Scored on 2026-12-10 over the same 200 fixed layouts (seeds 0 to 199), so these
+compare most fairly. All trained with no normalizing, -2 crash, learning rate
+2.5e-4 unless noted, and all in `raw_crash2/penalty2_chain/`. Sorted by distance.
+
+| Run | Buffer | Distance | Crash rate | Mean speed | Own reward |
+|---|---|---|---|---|---|
+| `20261109_102942_dqn_320k-penalty2-lr25-buffer50k-seed1-resumed` | 50k | 1098 m | 14% | 29.8 m/s | 17.10 / 20 |
+| `20261109_120015_dqn_320k-penalty2-lr25-buffer50k-seed2-resumed` (stopped at about 305k) | 50k | 1093 m | 16% | 29.6 m/s | 16.90 / 20 |
+| `20261107_161057_dqn_240k-penalty2-lr25-resumed` (the start for the rest) | 15k | 1083 m | 18% | 29.5 m/s | 16.56 / 20 |
+| `20261108_111309_dqn_320k-penalty2-lr125-resumed` (learning rate 1.25e-4) | 15k | 1076 m | 15% | 29.6 m/s | 16.53 / 20 |
+| `20261109_093833_dqn_320k-penalty2-lr25-buffer15k-seed1-resumed` | 15k | 1070 m | 20% | 29.6 m/s | 16.42 / 20 |
+| `20261108_190824_dqn_320k-penalty2-lr25-buffer50k-resumed` | 50k | 1066 m | 20% | 29.7 m/s | 16.43 / 20 |
+| `20261109_111445_dqn_320k-penalty2-lr25-buffer15k-seed2-resumed` | 15k | 1053 m | 20% | 29.7 m/s | 16.21 / 20 |
+
+### All runs, random traffic
 
 Sorted by distance per episode. Distance, speed and crash rate don't depend on
 the reward, so they compare across every run. Own reward is the score on the
