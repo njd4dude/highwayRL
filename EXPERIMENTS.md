@@ -152,6 +152,23 @@ lost to not normalized -2 on every seed (902 against 979, 789 against 873, 801
 against 964 m). Its 831 m mean is about level with normalized -2's 840 m. A -3
 crash wasn't enough to balance a speed reward of 2.
 
+## Training speed
+
+Measured on 2026-11-09 with 12 parallel copies, DQN settings from config.py, and
+the not normalized -2 crash reward. Mid-training evals and checkpoints aren't
+included, so real runs are slower: about 32 steps a second on highway-v0.
+
+| Env | Simulation only | Training, 12 updates a round (current) | Training, 1 update a round |
+|---|---|---|---|
+| highway-v0 | 45 steps/s (3.8 per copy) | 43 steps/s | 45 steps/s |
+| highway-fast-v0 | 452 steps/s (37.7 per copy) | 308 steps/s | 410 steps/s |
+
+One network update on a batch of 32 takes 0.9 ms. On highway-v0 simulation is
+about 95% of training time, so cutting updates barely helps, from 43 to 45 steps
+a second. highway-fast-v0 trains about 7 times faster with the same settings, but
+it's an easier task (3 lanes, 20 cars, 30 s episodes, 5 simulated frames a
+second), so its results don't compare with highway-v0's.
+
 ## Runs
 
 Rewards below are scored with no normalizing and a -5 crash penalty, so their
@@ -644,3 +661,24 @@ before training.
 - **Change:** 40,000 more steps on 80k-off2-seed1-resumed's model.zip with its saved replay buffer, same not normalized -2 crash reward with the right lane bonus, learning rate and seed (resumed from runs/20261108_154243_dqn_80k-off2-seed1-resumed/model.zip)
 - **Result:** mean_reward=13.52 +/- 6.24, mean_steps=32.2/40, crash_rate=44%, mean_speed=29.6m/s, mean_distance=954m (200 episodes)
 - **Conclusion:** Got worse with 40k more steps, from 1,041 m and 32% at 80k to 954 m and 44%, and fell behind the run without the right lane reward at 120k (1,040 m and 30%). With the right lane reward ahead at 40k and 80k and behind at 120k, single runs swing too much to say whether the bonus matters. Repeat seeds would be needed. One run.
+
+### 20261109_093833_dqn_320k-penalty2-lr25-buffer15k-seed1-resumed
+
+- **Hypothesis:** Repeat of 320k-penalty2-lr25-resumed (15k buffer, 24%) on seed 1, to check whether the 50k buffer's 14% was a real gain
+- **Change:** 80,000 more steps on 240k-penalty2-lr25's model.zip with its saved 15k replay buffer, learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 1 (resumed from runs/20261107_161057_dqn_240k-penalty2-lr25-resumed/model.zip)
+- **Result:** mean_reward=16.54 +/- 5.01, mean_steps=36.4/40, crash_rate=21%, mean_speed=29.7m/s, mean_distance=1080m (48 episodes)
+- **Conclusion:** TODO
+
+### 20261109_102942_dqn_320k-penalty2-lr25-buffer50k-seed1-resumed
+
+- **Hypothesis:** Repeat of 320k-penalty2-lr25-buffer50k-resumed (14%) on seed 1: a 50k buffer keeps the model from getting worse with more training, unlike the 15k buffer
+- **Change:** 80,000 more steps on 240k-penalty2-lr25's model.zip with its saved replay buffer copied into a 50,000-step buffer, learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 1 (resumed from runs/20261107_161057_dqn_240k-penalty2-lr25-resumed/model.zip)
+- **Result:** mean_reward=15.91 +/- 5.82, mean_steps=35.2/40, crash_rate=25%, mean_speed=29.7m/s, mean_distance=1044m (48 episodes)
+- **Conclusion:** TODO
+
+### 20261109_111445_dqn_320k-penalty2-lr25-buffer15k-seed2-resumed
+
+- **Hypothesis:** Repeat of 320k-penalty2-lr25-resumed (15k buffer, 24%) on seed 2, to check whether the 50k buffer's 14% was a real gain
+- **Change:** 80,000 more steps on 240k-penalty2-lr25's model.zip with its saved 15k replay buffer, learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 2 (resumed from runs/20261107_161057_dqn_240k-penalty2-lr25-resumed/model.zip)
+- **Result:** mean_reward=15.42 +/- 6.22, mean_steps=34.2/40, crash_rate=29%, mean_speed=29.6m/s, mean_distance=1014m (48 episodes)
+- **Conclusion:** TODO
