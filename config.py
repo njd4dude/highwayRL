@@ -110,7 +110,27 @@ EPISODE_SECONDS = 40  # highway-v0's "duration"; shorter episodes crashed
 # the tracked record of what each run tested, and EXPERIMENTS.md summarizes it.
 RUNS_FOLDER = "runs"
 RUN_LOG_FILE = "RUN_LOG.md"
+EXPERIMENTS_SUMMARY_FILE = "EXPERIMENTS.md"
 CHECKPOINT_STEPS = 5_000
+
+
+def reward_group(env_config: dict) -> str:
+    """Folder name for runs whose rewards compare: normalizing, then each change.
+
+    Reward curves only compare between runs with the same reward and decisions a
+    second, so those set the group: {} is norm_crash1, and no normalizing with a
+    -2 crash is raw_crash2. The observation doesn't change the reward, so it's left out.
+    """
+    parts = ["norm" if env_config.get("normalize_reward", True) else "raw"]
+    parts.append(f"crash{abs(env_config.get('collision_reward', -1)):g}")
+    if env_config.get("high_speed_reward", 0.4) != 0.4:
+        parts.append(f"speed{env_config['high_speed_reward']:g}")
+    if env_config.get("right_lane_reward", 0.1) != 0.1:
+        parts.append(f"right{env_config['right_lane_reward']:g}")
+    if env_config.get("policy_frequency", 1) != 1:
+        parts.append(f"{env_config['policy_frequency']}hz")
+    return "_".join(parts)
+
 
 # What differs per algorithm. PPO takes far more steps, so it evals less often.
 ALGORITHMS = {

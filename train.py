@@ -26,12 +26,21 @@ Step counts carry on from the saved model. A resumed DQN reloads the run's
 `replay_buffer.pkl` when resuming from its `model.zip`. Other files, and runs from
 before that was saved, start with an empty buffer.
 
+Runs are grouped by reward in `runs/<reward group>/`, such as `raw_crash2`, so
+`tensorboard --logdir runs/raw_crash2` only shows reward curves that compare.
+A resumed run goes in the same chain folder as the run it continues, so
+`tensorboard --logdir runs/<group>/<chain>` shows the whole lineage from step 0.
+If that run isn't in a chain yet, it moves into a new `<its name>_chain/` folder
+in its group first, and the logs are updated to its new path.
+
 Each run writes a unique folder under `runs/` and adds an entry to
 RUN_LOG.md. Ctrl+C stops early and still saves. Watch it with
 `tensorboard --logdir runs`.
 """
 
 import argparse
+import re
+import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -125,9 +134,48 @@ def _write_run_log(
     (run_dir / "run.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def move_in_logs(old: str, new: str) -> None:
+    """Point the logs' paths and names for a run folder at its new place under runs/."""
+    for log_file in (config.RUN_LOG_FILE, config.EXPERIMENTS_SUMMARY_FILE):
+        path = Path(log_file)
+        if not path.is_file():
+            continue
+        with path.open(encoding="utf-8", newline="") as file:  # keep its line endings
+            text = file.read()
+        new_text = re.sub(rf"(runs/|`|### ){re.escape(old)}\b", rf"\g<1>{new}", text)
+        if new_text != text:
+            with path.open("w", encoding="utf-8", newline="") as file:
+                file.write(new_text)
+
+
+def _run_folder(resume: Path | None) -> tuple[Path, Path | None]:
+    """Where a new run goes, and the resume file's path after any move.
+
+    Runs sit in a folder per reward, runs/<reward group>/, so the reward curves in
+    one folder compare fairly. A run continuing another goes in that run's chain
+    folder. If the run it continues isn't in a chain yet, that run first moves
+    into a new chain folder named after it, and the logs follow.
+    """
+    runs = Path(config.RUNS_FOLDER)
+    if resume is None:
+        return runs / config.reward_group(config.ENV_CONFIG), None
+    source = resume.parent.parent if resume.parent.name == "checkpoints" else resume.parent
+    if source.parent.parent.resolve() != runs.resolve():
+        return source.parent, resume
+    # 20261106_142353_dqn_120k-default-seed2 -> default-seed2_chain
+    label = re.sub(r"^\d{8}_\d{6}_[a-z]+_(\d+k-)?", "", source.name)
+    chain = source.parent / f"{label}_chain"
+    chain.mkdir(exist_ok=True)
+    moved = chain / source.name
+    shutil.move(str(source), str(moved))
+    print(f"Moved {source} into {chain}")
+    move_in_logs(source.relative_to(runs).as_posix(), moved.relative_to(runs).as_posix())
+    return chain, moved / resume.relative_to(source)
+
+
 def _add_experiment(run_dir: Path, results: dict, hypothesis: str, change: str) -> None:
     entry = (
-        f"\n### {run_dir.name}\n\n"
+        f"\n### {run_dir.relative_to(config.RUNS_FOLDER).as_posix()}\n\n"
         f"- **Hypothesis:** {hypothesis}\n"
         f"- **Change:** {change}\n"
         f"- **Result:** {describe(results)} ({config.EVAL_EPISODES} episodes)\n"
@@ -153,7 +201,8 @@ def train(
 ) -> Path:
     settings = config.ALGORITHMS[algo]
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    run_dir = Path(config.RUNS_FOLDER) / f"{stamp}_{algo}_{name}"
+    folder, resume = _run_folder(resume)
+    run_dir = folder / f"{stamp}_{algo}_{name}"
     run_dir.mkdir(parents=True)
     print(f"Run folder: {run_dir}")
 

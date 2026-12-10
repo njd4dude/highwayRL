@@ -9,10 +9,10 @@ in [RUN_LOG.md](RUN_LOG.md), where `train.py` adds new runs.
 
 ## Best model
 
-`penalty2_chain/20261108_190824_dqn_320k-penalty2-lr25-buffer50k-resumed`: 1,107 m, 14% crashes,
+`raw_crash2/penalty2_chain/20261108_190824_dqn_320k-penalty2-lr25-buffer50k-resumed`: 1,107 m, 14% crashes,
 29.8 m/s over 200 episodes. DQN, no normalizing, -2 crash, gamma 0.8, learning
 rate 2.5e-4, 50,000-step buffer, 320k steps in a chain of resumes. It's tied with
-the model it was resumed from, `penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed`
+the model it was resumed from, `raw_crash2/penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed`
 (1,102 m, 14%).
 
 It already drives at top speed, so crashes cost nearly all of the missing 93 m:
@@ -144,70 +144,70 @@ is one training run, with no repeat seeds.
 
 | Run | Trained with | Distance | Crash rate | Mean speed | Own reward |
 |---|---|---|---|---|---|
-| `penalty2_chain/20261108_190824_dqn_320k-penalty2-lr25-buffer50k-resumed` | No normalizing, -2 crash, learning rate 2.5e-4, 50,000 step buffer | 1107 m | 14% | 29.8 m/s | 17.19 / 20 |
-| `penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed` | No normalizing, -2 crash, learning rate 2.5e-4 | 1102 m | 14% | 29.5 m/s | 16.96 / 20 |
-| `penalty2_chain/20261108_111309_dqn_320k-penalty2-lr125-resumed` | No normalizing, -2 crash, learning rate 1.25e-4 | 1075 m | 18% | 29.5 m/s | 16.35 / 20 |
-| `default_2hz_chain/20261107_095805_dqn_320k-default-2hz-seed2-lr25-resumed` | Normalized, -1 crash, 2 decisions a second, gamma 0.9, learning rate 2.5e-4 | 1069 m | 24% | 29.7 m/s | 69.99 / 80 |
-| `penalty2_chain/20261105_170129_dqn_160k-penalty2-resumed` | No normalizing, -2 crash | 1057 m | 21% | 29.6 m/s | 15.84 / 20 |
-| `penalty2_chain/20261108_142659_dqn_320k-penalty2-lr25-resumed` | No normalizing, -2 crash, learning rate 2.5e-4 | 1056 m | 24% | 29.7 m/s | 16.14 / 20 |
-| `default_chain/20261106_130918_dqn_120k-default-resumed` | Normalized, -1 crash | 1053 m | 23% | 29.5 m/s | 33.95 / 40 |
-| `penalty2_chain/20261105_163251_dqn_120k-penalty2-resumed` | No normalizing, -2 crash | 1049 m | 22% | 29.3 m/s | 15.59 / 20 |
-| `off2_seeds_chain/20261108_154243_dqn_80k-off2-seed1-resumed` | No normalizing, -2 crash, 80k, seed 1 | 1041 m | 32% | 29.6 m/s | 15.40 / 20 |
-| `off2_noright_chain/20261108_221622_dqn_120k-off2-noright-seed1-resumed` | No normalizing, -2 crash, no right lane reward, 120k, seed 1 | 1040 m | 30% | 29.8 m/s | 13.06 / 16 |
-| `default_chain/20261107_165432_dqn_200k-default-lr25-resumed` | Normalized, -1 crash, learning rate 2.5e-4 | 1017 m | 25% | 29.2 m/s | 33.42 / 40 |
-| `default_2hz_chain/20261106_215013_dqn_240k-default-2hz-seed2` | Normalized, -1 crash, 2 decisions a second, gamma 0.9 | 1009 m | 34% | 29.6 m/s | 65.17 / 80 |
-| `off2_seeds_chain/20261108_162851_dqn_80k-off2-seed2-resumed` | No normalizing, -2 crash, 80k, seed 2 | 1006 m | 34% | 29.6 m/s | 14.84 / 20 |
-| `default_gamma09_chain/20261106_155133_dqn_120k-default-gamma09-seed2` | Normalized, -1 crash, gamma 0.9 | 1001 m | 28% | 28.9 m/s | 32.54 / 40 |
-| `off2_seeds_chain/20261108_171729_dqn_80k-off2-seed3-resumed` | No normalizing, -2 crash, 80k, seed 3 | 995 m | 36% | 29.6 m/s | 14.37 / 20 |
-| `penalty2_chain/20261105_160009_dqn_80k-penalty2-resumed` | No normalizing, -2 crash | 992 m | 32% | 29.4 m/s | 14.62 / 20 |
-| `default_gamma09_chain/20261106_212422_dqn_160k-default-gamma09-seed2-resumed` | Normalized, -1 crash, gamma 0.9 | 986 m | 19% | 27.3 m/s | 32.79 / 40 |
-| `off2_seeds_chain/20261108_122129_dqn_40k-off2-seed1` | No normalizing, -2 crash, 40k, seed 1 | 979 m | 44% | 29.5 m/s | 13.99 / 20 |
-| `20261106_142353_dqn_120k-default-seed2` | Normalized, -1 crash | 977 m | 34% | 29.6 m/s | 31.76 / 40 |
-| `normalized_speed2_chain/20261105_215327_dqn_120k-normalized-speed2-resumed` | Normalized, -2 crash, 2 full speed | 972 m | 42% | 29.7 m/s | 31.83 / 40 |
-| `normalized_speed2_xrange100_chain/20261106_120112_dqn_80k-normalized-speed2-xrange100-resumed` | Normalized, -2 crash, 2 full speed, car distance scaled to 100 m | 972 m | 38% | 29.8 m/s | 31.75 / 40 |
-| `20261107_104023_dqn_120k-default-gamma09-explore03-seed2` | Normalized, -1 crash, gamma 0.9, epsilon decays over 30% of steps | 970 m | 40% | 29.7 m/s | 31.34 / 40 |
-| `off2_seeds_chain/20261108_134724_dqn_40k-off2-seed3` | No normalizing, -2 crash, 40k, seed 3 | 964 m | 39% | 29.3 m/s | 13.63 / 20 |
-| `off2_noright_chain/20261108_214723_dqn_80k-off2-noright-seed1-resumed` | No normalizing, -2 crash, no right lane reward, 80k, seed 1 | 963 m | 39% | 29.8 m/s | 11.83 / 16 |
-| `off2_seeds_chain/20261108_224203_dqn_120k-off2-seed1-resumed` | No normalizing, -2 crash, 120k, seed 1 | 954 m | 44% | 29.6 m/s | 13.52 / 20 |
-| `normalized_speed2_chain/20261105_200605_dqn_80k-normalized-speed2-resumed` | Normalized, -2 crash, 2 full speed | 947 m | 42% | 29.6 m/s | 30.87 / 40 |
-| `penalty2_chain/20261104_210951_dqn_penalty2` | No normalizing, -2 crash | 921 m | 46% | 29.2 m/s | 12.84 / 20 |
-| `20261104_215246_dqn_penalty5` | No normalizing, -5 crash | 916 m | 40% | 27.9 m/s | 10.74 / 20 |
-| `norm2_seeds_chain/20261108_152042_dqn_80k-norm2-seed1-resumed` | Normalized, -2 crash, 80k, seed 1 | 904 m | 13% | 24.2 m/s | 33.53 / 40 |
-| `20261108_175722_dqn_40k-norm-speed2-crash3-seed1` | Normalized, -3 crash, 2 full speed, 40k, seed 1 | 902 m | 42% | 28.2 m/s | 29.22 / 40 |
-| `off2_noright_chain/20261108_212609_dqn_40k-off2-noright-seed1` | No normalizing, -2 crash, no right lane reward, 40k, seed 1 | 892 m | 59% | 29.6 m/s | 10.38 / 16 |
-| `norm2_seeds_chain/20261108_160553_dqn_80k-norm2-seed2-resumed` | Normalized, -2 crash, 80k, seed 2 | 889 m | 22% | 25.3 m/s | 31.87 / 40 |
-| `off2_seeds_chain/20261108_130435_dqn_40k-off2-seed2` | No normalizing, -2 crash, 40k, seed 2 | 873 m | 52% | 28.9 m/s | 11.93 / 20 |
-| `default_chain/20261104_171828_dqn_40k` | Normalized, -1 crash | 864 m | 17% | 23.9 m/s | 29.59 / 40 |
-| `20261106_135856_dqn_40k-normalized-speed2-crash5` | Normalized, -5 crash, 2 full speed | 853 m | 18% | 23.4 m/s | 29.36 / 40 |
-| `norm2_seeds_chain/20261108_115946_dqn_40k-norm2-seed1` | Normalized, -2 crash, 40k, seed 1 | 849 m | 6% | 21.9 m/s | 32.89 / 40 |
-| `norm2_seeds_chain/20261108_132555_dqn_40k-norm2-seed3` | Normalized, -2 crash, 40k, seed 3 | 840 m | 8% | 22.2 m/s | 32.39 / 40 |
-| `normalized_penalty2_chain/20261105_172705_dqn_80k-normalized-penalty2-resumed` | Normalized, -2 crash | 839 m | 27% | 24.3 m/s | 30.60 / 40 |
-| `normalized_penalty2_chain/20261105_135955_dqn_40k-normalized-penalty2` | Normalized, -2 crash | 836 m | 17% | 23.0 m/s | 31.37 / 40 |
+| `raw_crash2/penalty2_chain/20261108_190824_dqn_320k-penalty2-lr25-buffer50k-resumed` | No normalizing, -2 crash, learning rate 2.5e-4, 50,000 step buffer | 1107 m | 14% | 29.8 m/s | 17.19 / 20 |
+| `raw_crash2/penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed` | No normalizing, -2 crash, learning rate 2.5e-4 | 1102 m | 14% | 29.5 m/s | 16.96 / 20 |
+| `raw_crash2/penalty2_chain/20261108_111309_dqn_320k-penalty2-lr125-resumed` | No normalizing, -2 crash, learning rate 1.25e-4 | 1075 m | 18% | 29.5 m/s | 16.35 / 20 |
+| `norm_crash1_2hz/default_2hz_chain/20261107_095805_dqn_320k-default-2hz-seed2-lr25-resumed` | Normalized, -1 crash, 2 decisions a second, gamma 0.9, learning rate 2.5e-4 | 1069 m | 24% | 29.7 m/s | 69.99 / 80 |
+| `raw_crash2/penalty2_chain/20261105_170129_dqn_160k-penalty2-resumed` | No normalizing, -2 crash | 1057 m | 21% | 29.6 m/s | 15.84 / 20 |
+| `raw_crash2/penalty2_chain/20261108_142659_dqn_320k-penalty2-lr25-resumed` | No normalizing, -2 crash, learning rate 2.5e-4 | 1056 m | 24% | 29.7 m/s | 16.14 / 20 |
+| `norm_crash1/default_chain/20261106_130918_dqn_120k-default-resumed` | Normalized, -1 crash | 1053 m | 23% | 29.5 m/s | 33.95 / 40 |
+| `raw_crash2/penalty2_chain/20261105_163251_dqn_120k-penalty2-resumed` | No normalizing, -2 crash | 1049 m | 22% | 29.3 m/s | 15.59 / 20 |
+| `raw_crash2/off2_seeds_chain/20261108_154243_dqn_80k-off2-seed1-resumed` | No normalizing, -2 crash, 80k, seed 1 | 1041 m | 32% | 29.6 m/s | 15.40 / 20 |
+| `raw_crash2_right0/off2_noright_chain/20261108_221622_dqn_120k-off2-noright-seed1-resumed` | No normalizing, -2 crash, no right lane reward, 120k, seed 1 | 1040 m | 30% | 29.8 m/s | 13.06 / 16 |
+| `norm_crash1/default_chain/20261107_165432_dqn_200k-default-lr25-resumed` | Normalized, -1 crash, learning rate 2.5e-4 | 1017 m | 25% | 29.2 m/s | 33.42 / 40 |
+| `norm_crash1_2hz/default_2hz_chain/20261106_215013_dqn_240k-default-2hz-seed2` | Normalized, -1 crash, 2 decisions a second, gamma 0.9 | 1009 m | 34% | 29.6 m/s | 65.17 / 80 |
+| `raw_crash2/off2_seeds_chain/20261108_162851_dqn_80k-off2-seed2-resumed` | No normalizing, -2 crash, 80k, seed 2 | 1006 m | 34% | 29.6 m/s | 14.84 / 20 |
+| `norm_crash1/default_gamma09_chain/20261106_155133_dqn_120k-default-gamma09-seed2` | Normalized, -1 crash, gamma 0.9 | 1001 m | 28% | 28.9 m/s | 32.54 / 40 |
+| `raw_crash2/off2_seeds_chain/20261108_171729_dqn_80k-off2-seed3-resumed` | No normalizing, -2 crash, 80k, seed 3 | 995 m | 36% | 29.6 m/s | 14.37 / 20 |
+| `raw_crash2/penalty2_chain/20261105_160009_dqn_80k-penalty2-resumed` | No normalizing, -2 crash | 992 m | 32% | 29.4 m/s | 14.62 / 20 |
+| `norm_crash1/default_gamma09_chain/20261106_212422_dqn_160k-default-gamma09-seed2-resumed` | Normalized, -1 crash, gamma 0.9 | 986 m | 19% | 27.3 m/s | 32.79 / 40 |
+| `raw_crash2/off2_seeds_chain/20261108_122129_dqn_40k-off2-seed1` | No normalizing, -2 crash, 40k, seed 1 | 979 m | 44% | 29.5 m/s | 13.99 / 20 |
+| `norm_crash1/20261106_142353_dqn_120k-default-seed2` | Normalized, -1 crash | 977 m | 34% | 29.6 m/s | 31.76 / 40 |
+| `norm_crash2_speed2/normalized_speed2_chain/20261105_215327_dqn_120k-normalized-speed2-resumed` | Normalized, -2 crash, 2 full speed | 972 m | 42% | 29.7 m/s | 31.83 / 40 |
+| `norm_crash2_speed2/normalized_speed2_xrange100_chain/20261106_120112_dqn_80k-normalized-speed2-xrange100-resumed` | Normalized, -2 crash, 2 full speed, car distance scaled to 100 m | 972 m | 38% | 29.8 m/s | 31.75 / 40 |
+| `norm_crash1/20261107_104023_dqn_120k-default-gamma09-explore03-seed2` | Normalized, -1 crash, gamma 0.9, epsilon decays over 30% of steps | 970 m | 40% | 29.7 m/s | 31.34 / 40 |
+| `raw_crash2/off2_seeds_chain/20261108_134724_dqn_40k-off2-seed3` | No normalizing, -2 crash, 40k, seed 3 | 964 m | 39% | 29.3 m/s | 13.63 / 20 |
+| `raw_crash2_right0/off2_noright_chain/20261108_214723_dqn_80k-off2-noright-seed1-resumed` | No normalizing, -2 crash, no right lane reward, 80k, seed 1 | 963 m | 39% | 29.8 m/s | 11.83 / 16 |
+| `raw_crash2/off2_seeds_chain/20261108_224203_dqn_120k-off2-seed1-resumed` | No normalizing, -2 crash, 120k, seed 1 | 954 m | 44% | 29.6 m/s | 13.52 / 20 |
+| `norm_crash2_speed2/normalized_speed2_chain/20261105_200605_dqn_80k-normalized-speed2-resumed` | Normalized, -2 crash, 2 full speed | 947 m | 42% | 29.6 m/s | 30.87 / 40 |
+| `raw_crash2/penalty2_chain/20261104_210951_dqn_penalty2` | No normalizing, -2 crash | 921 m | 46% | 29.2 m/s | 12.84 / 20 |
+| `raw_crash5/20261104_215246_dqn_penalty5` | No normalizing, -5 crash | 916 m | 40% | 27.9 m/s | 10.74 / 20 |
+| `norm_crash2/norm2_seeds_chain/20261108_152042_dqn_80k-norm2-seed1-resumed` | Normalized, -2 crash, 80k, seed 1 | 904 m | 13% | 24.2 m/s | 33.53 / 40 |
+| `norm_crash3_speed2/20261108_175722_dqn_40k-norm-speed2-crash3-seed1` | Normalized, -3 crash, 2 full speed, 40k, seed 1 | 902 m | 42% | 28.2 m/s | 29.22 / 40 |
+| `raw_crash2_right0/off2_noright_chain/20261108_212609_dqn_40k-off2-noright-seed1` | No normalizing, -2 crash, no right lane reward, 40k, seed 1 | 892 m | 59% | 29.6 m/s | 10.38 / 16 |
+| `norm_crash2/norm2_seeds_chain/20261108_160553_dqn_80k-norm2-seed2-resumed` | Normalized, -2 crash, 80k, seed 2 | 889 m | 22% | 25.3 m/s | 31.87 / 40 |
+| `raw_crash2/off2_seeds_chain/20261108_130435_dqn_40k-off2-seed2` | No normalizing, -2 crash, 40k, seed 2 | 873 m | 52% | 28.9 m/s | 11.93 / 20 |
+| `norm_crash1/default_chain/20261104_171828_dqn_40k` | Normalized, -1 crash | 864 m | 17% | 23.9 m/s | 29.59 / 40 |
+| `norm_crash5_speed2/20261106_135856_dqn_40k-normalized-speed2-crash5` | Normalized, -5 crash, 2 full speed | 853 m | 18% | 23.4 m/s | 29.36 / 40 |
+| `norm_crash2/norm2_seeds_chain/20261108_115946_dqn_40k-norm2-seed1` | Normalized, -2 crash, 40k, seed 1 | 849 m | 6% | 21.9 m/s | 32.89 / 40 |
+| `norm_crash2/norm2_seeds_chain/20261108_132555_dqn_40k-norm2-seed3` | Normalized, -2 crash, 40k, seed 3 | 840 m | 8% | 22.2 m/s | 32.39 / 40 |
+| `norm_crash2/normalized_penalty2_chain/20261105_172705_dqn_80k-normalized-penalty2-resumed` | Normalized, -2 crash | 839 m | 27% | 24.3 m/s | 30.60 / 40 |
+| `norm_crash2/normalized_penalty2_chain/20261105_135955_dqn_40k-normalized-penalty2` | Normalized, -2 crash | 836 m | 17% | 23.0 m/s | 31.37 / 40 |
 | `20261105_153008_dqn_20k-norm2-seed2` | Normalized, -2 crash | 832 m | 2% | 21.1 m/s | 32.78 / 40 |
-| `norm2_seeds_chain/20261108_124242_dqn_40k-norm2-seed2` | Normalized, -2 crash, 40k, seed 2 | 832 m | 20% | 23.5 m/s | 31.23 / 40 |
-| `20261105_133450_dqn_40k-default-reward-repeat` | Normalized, -1 crash | 830 m | 49% | 27.1 m/s | 27.08 / 40 |
-| `20261104_190015_ppo_200k` | Normalized, -1 crash | 825 m | 22% | 24.1 m/s | 28.26 / 40 |
-| `20261104_161334_dqn_20k` | Normalized, -1 crash | 824 m | 20% | 23.2 m/s | 28.31 / 40 |
-| `ppo_lr3e-4_chain/20261105_113120_ppo_40k-lr3e-4` | No normalizing, -5 crash | 819 m | 8% | 21.4 m/s | 4.55 / 20 |
+| `norm_crash2/norm2_seeds_chain/20261108_124242_dqn_40k-norm2-seed2` | Normalized, -2 crash, 40k, seed 2 | 832 m | 20% | 23.5 m/s | 31.23 / 40 |
+| `norm_crash1/20261105_133450_dqn_40k-default-reward-repeat` | Normalized, -1 crash | 830 m | 49% | 27.1 m/s | 27.08 / 40 |
+| `norm_crash1/20261104_190015_ppo_200k` | Normalized, -1 crash | 825 m | 22% | 24.1 m/s | 28.26 / 40 |
+| `norm_crash1/20261104_161334_dqn_20k` | Normalized, -1 crash | 824 m | 20% | 23.2 m/s | 28.31 / 40 |
+| `raw_crash5/ppo_lr3e-4_chain/20261105_113120_ppo_40k-lr3e-4` | No normalizing, -5 crash | 819 m | 8% | 21.4 m/s | 4.55 / 20 |
 | `20261105_144614_dqn_20k-norm1-seed2` | Normalized, -1 crash | 818 m | 6% | 21.4 m/s | 28.22 / 40 |
-| `default_gamma099_target500_chain/20261107_180111_dqn_30k-default-gamma099-target500-seed2` | Normalized, -1 crash, gamma 0.99, target update every 500 steps, 30k steps | 808 m | 1% | 20.2 m/s | 29.12 / 40 |
-| `20261108_183901_dqn_40k-norm-speed2-crash3-seed3` | Normalized, -3 crash, 2 full speed, 40k, seed 3 | 801 m | 64% | 29.0 m/s | 25.97 / 40 |
+| `norm_crash1/default_gamma099_target500_chain/20261107_180111_dqn_30k-default-gamma099-target500-seed2` | Normalized, -1 crash, gamma 0.99, target update every 500 steps, 30k steps | 808 m | 1% | 20.2 m/s | 29.12 / 40 |
+| `norm_crash3_speed2/20261108_183901_dqn_40k-norm-speed2-crash3-seed3` | Normalized, -3 crash, 2 full speed, 40k, seed 3 | 801 m | 64% | 29.0 m/s | 25.97 / 40 |
 | `20261105_154440_dqn_20k-norm2-seed3` | Normalized, -2 crash | 800 m | 2% | 20.2 m/s | 32.78 / 40 |
-| `default_gamma099_target500_chain/20261107_202041_dqn_60k-default-gamma099-target500-seed2-resumed` | Normalized, -1 crash, gamma 0.99, target update every 500 steps, 60k steps | 800 m | 4% | 20.4 m/s | 28.92 / 40 |
+| `norm_crash1/default_gamma099_target500_chain/20261107_202041_dqn_60k-default-gamma099-target500-seed2-resumed` | Normalized, -1 crash, gamma 0.99, target update every 500 steps, 60k steps | 800 m | 4% | 20.4 m/s | 28.92 / 40 |
 | `20261105_102757_ppo_20k-lr1e-4` | No normalizing, -5 crash | 798 m | 2% | 20.1 m/s | 2.26 / 20 |
 | **Always `SLOWER` (baseline, no model)** | Not trained | 795 m | 2% | 20.0 m/s | 27.85 / 40 normalized, -1; 1.96 / 20 no normalizing, -5 |
 | `20261105_105138_ppo_20k-lr1e-4-default-reward` | Normalized, -1 crash | 794 m | 1% | 20.0 m/s | 27.79 / 40 |
-| `20261107_174508_dqn_30k-default-gamma099-seed2` | Normalized, -1 crash, gamma 0.99, 30k steps | 792 m | 3% | 20.1 m/s | 28.66 / 40 |
-| `norm2_seeds_chain/20261108_165537_dqn_80k-norm2-seed3-resumed` | Normalized, -2 crash, 80k, seed 3 | 789 m | 58% | 27.9 m/s | 26.46 / 40 |
-| `20261108_181823_dqn_40k-norm-speed2-crash3-seed2` | Normalized, -3 crash, 2 full speed, 40k, seed 2 | 789 m | 63% | 29.1 m/s | 25.54 / 40 |
+| `norm_crash1/20261107_174508_dqn_30k-default-gamma099-seed2` | Normalized, -1 crash, gamma 0.99, 30k steps | 792 m | 3% | 20.1 m/s | 28.66 / 40 |
+| `norm_crash2/norm2_seeds_chain/20261108_165537_dqn_80k-norm2-seed3-resumed` | Normalized, -2 crash, 80k, seed 3 | 789 m | 58% | 27.9 m/s | 26.46 / 40 |
+| `norm_crash3_speed2/20261108_181823_dqn_40k-norm-speed2-crash3-seed2` | Normalized, -3 crash, 2 full speed, 40k, seed 2 | 789 m | 63% | 29.1 m/s | 25.54 / 40 |
 | `20261105_111332_ppo_20k-lr3e-4` | No normalizing, -5 crash | 786 m | 8% | 20.8 m/s | 2.71 / 20 |
-| `normalized_speed2_xrange100_chain/20261106_112536_dqn_40k-normalized-speed2-xrange100` | Normalized, -2 crash, 2 full speed, car distance scaled to 100 m | 780 m | 68% | 28.7 m/s | 24.99 / 40 |
-| `normalized_speed2_chain/20261105_193556_dqn_40k-normalized-speed2` | Normalized, -2 crash, 2 full speed | 779 m | 70% | 29.5 m/s | 25.11 / 40 |
+| `norm_crash2_speed2/normalized_speed2_xrange100_chain/20261106_112536_dqn_40k-normalized-speed2-xrange100` | Normalized, -2 crash, 2 full speed, car distance scaled to 100 m | 780 m | 68% | 28.7 m/s | 24.99 / 40 |
+| `norm_crash2_speed2/normalized_speed2_chain/20261105_193556_dqn_40k-normalized-speed2` | Normalized, -2 crash, 2 full speed | 779 m | 70% | 29.5 m/s | 25.11 / 40 |
 | `20261105_150125_dqn_20k-norm1-seed3` | Normalized, -1 crash | 770 m | 18% | 21.9 m/s | 26.65 / 40 |
 | `20261104_180445_dqn_40k-slow-settings` | Normalized, -1 crash | 765 m | 40% | 24.0 m/s | 25.68 / 40 |
-| `ppo_lr3e-4_chain/20261105_121448_ppo_65k-lr3e-4-resumed` | No normalizing, -5 crash | 752 m | 30% | 22.3 m/s | 4.35 / 20 |
+| `raw_crash5/ppo_lr3e-4_chain/20261105_121448_ppo_65k-lr3e-4-resumed` | No normalizing, -5 crash | 752 m | 30% | 22.3 m/s | 4.35 / 20 |
 | `20261105_143119_dqn_20k-norm1-seed1` | Normalized, -1 crash | 739 m | 30% | 22.6 m/s | 25.40 / 40 |
-| `20261106_124654_dqn_40k-normalized-speed2-right05` | Normalized, -2 crash, 2 full speed, 0.5 right lane | 709 m | 78% | 29.4 m/s | 22.05 / 40 |
+| `norm_crash2_speed2_right0.5/20261106_124654_dqn_40k-normalized-speed2-right05` | Normalized, -2 crash, 2 full speed, 0.5 right lane | 709 m | 78% | 29.4 m/s | 22.05 / 40 |
 | `20261105_151550_dqn_20k-norm2-seed1` | Normalized, -2 crash | 678 m | 43% | 22.2 m/s | 25.82 / 40 |
 | `20261104_161212_dqn_smoke-test` | Normalized, -1 crash | 288 m | 100% | 28.5 m/s | 8.73 / 40 |
 
