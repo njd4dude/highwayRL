@@ -123,7 +123,10 @@ def play_layouts(model: DQN | PPO, env: VecEnv, layouts: list[int]) -> list[dict
     covered and whether it crashed.
     """
     n_envs = env.num_envs
-    queues = [layouts[i::n_envs] for i in range(n_envs)]
+    # Each copy plays its own block in order: with 200 layouts and 12 copies,
+    # copy 0 plays 0-16, copy 1 plays 17-33, and so on. 200 doesn't divide by 12,
+    # so the first 8 blocks have 17 layouts and the last 4 have 16.
+    queues = [block.tolist() for block in np.array_split(np.array(layouts, dtype=int), n_envs)]
     for i, queue in enumerate(queues):
         env.env_method("set_layouts", queue, indices=[i])
     playing = [queue.pop(0) if queue else None for queue in queues]

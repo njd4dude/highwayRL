@@ -506,19 +506,26 @@ reconstructed afterwards from commits and notes, not written before training.
 
 - **Hypothesis:** Repeat of 320k-penalty2-lr25-resumed (15k buffer, 24%) on seed 1, to check whether the 50k buffer's 14% was a real gain
 - **Change:** 80,000 more steps on 240k-penalty2-lr25's model.zip with its saved 15k replay buffer, learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 1 (resumed from runs/raw_crash2/penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed/model.zip)
-- **Result:** mean_reward=16.54 +/- 5.01, mean_steps=36.4/40, crash_rate=21%, mean_speed=29.7m/s, mean_distance=1080m (48 episodes)
-- **Conclusion:** TODO
+- **Result:** mean_reward=16.54 +/- 5.01, mean_steps=36.4/40, crash_rate=21%, mean_speed=29.7m/s, mean_distance=1080m (48 episodes). On the 200 fixed layouts (2026-12-10): crash_rate=20%, mean_speed=29.6m/s, mean_distance=1070m
+- **Conclusion:** Level with the other 15k run (20% on seed 2) and the original 50k run (20%) on the fixed layouts, and no better than its 240k start (18%). See the buffer finding in EXPERIMENTS.md.
 
 ### raw_crash2/penalty2_chain/20261109_102942_dqn_320k-penalty2-lr25-buffer50k-seed1-resumed
 
 - **Hypothesis:** Repeat of 320k-penalty2-lr25-buffer50k-resumed (14%) on seed 1: a 50k buffer keeps the model from getting worse with more training, unlike the 15k buffer
 - **Change:** 80,000 more steps on 240k-penalty2-lr25's model.zip with its saved replay buffer copied into a 50,000-step buffer, learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 1 (resumed from runs/raw_crash2/penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed/model.zip)
-- **Result:** mean_reward=15.91 +/- 5.82, mean_steps=35.2/40, crash_rate=25%, mean_speed=29.7m/s, mean_distance=1044m (48 episodes)
-- **Conclusion:** TODO
+- **Result:** mean_reward=15.91 +/- 5.82, mean_steps=35.2/40, crash_rate=25%, mean_speed=29.7m/s, mean_distance=1044m (48 episodes). On the 200 fixed layouts (2026-12-10): crash_rate=14%, mean_speed=29.8m/s, mean_distance=1098m
+- **Conclusion:** Partly supported: the farthest of the 7 models scored on the fixed layouts, though within noise of the rest. Its 48-episode score (25%) was far too harsh. The three 50k runs averaged 17% against 20% for the two 15k runs, a gap smaller than scoring noise.
 
 ### raw_crash2/penalty2_chain/20261109_111445_dqn_320k-penalty2-lr25-buffer15k-seed2-resumed
 
 - **Hypothesis:** Repeat of 320k-penalty2-lr25-resumed (15k buffer, 24%) on seed 2, to check whether the 50k buffer's 14% was a real gain
 - **Change:** 80,000 more steps on 240k-penalty2-lr25's model.zip with its saved 15k replay buffer, learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 2 (resumed from runs/raw_crash2/penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed/model.zip)
-- **Result:** mean_reward=15.42 +/- 6.22, mean_steps=34.2/40, crash_rate=29%, mean_speed=29.6m/s, mean_distance=1014m (48 episodes)
-- **Conclusion:** TODO
+- **Result:** mean_reward=15.42 +/- 6.22, mean_steps=34.2/40, crash_rate=29%, mean_speed=29.6m/s, mean_distance=1014m (48 episodes). On the 200 fixed layouts (2026-12-10): crash_rate=20%, mean_speed=29.7m/s, mean_distance=1053m
+- **Conclusion:** Same 20% as the seed 1 15k run on the fixed layouts, so the two 15k repeats agree. See the buffer finding in EXPERIMENTS.md.
+
+### raw_crash2/penalty2_chain/20261109_120015_dqn_320k-penalty2-lr25-buffer50k-seed2-resumed
+
+- **Hypothesis:** Repeat of 320k-penalty2-lr25-buffer50k-resumed on seed 2, as for seed 1
+- **Change:** As 320k-penalty2-lr25-buffer50k-seed1-resumed, on seed 2. Stopped at about 305k of 320k, so it has no model.zip, replay buffer or run.txt, and train.py didn't log it; this entry was added by hand.
+- **Result:** best_model.zip on the 200 fixed layouts (2026-12-10): crash_rate=16%, mean_speed=29.6m/s, mean_distance=1093m
+- **Conclusion:** Close to the seed 1 50k run (14%, 1,098 m). Incomplete, so it can't be resumed.
