@@ -5,14 +5,23 @@ Usage:
     python evaluate.py runs/<run>       # a specific run folder
     python evaluate.py --config-reward  # on config.py's reward, not the run's own
     python evaluate.py runs/<run> --model runs/<run>/checkpoints/dqn_100000_steps.zip
+    python evaluate.py runs/<run> --record all       # videos of every episode
+    python evaluate.py runs/<run> --record none      # just the score, no videos
 
 Runs are scored on the reward they trained with by default. Mean speed, distance
 and crash rate don't depend on the reward, so they compare across all runs. Each
 score is added to `eval.txt` in the run folder.
 
-Every score replays the same starting traffic layouts (from `--seed`, 0 by
-default), so models are compared on the same roads and the same model always
-scores the same. Scores before 2026-12-10 used fresh random traffic each time.
+Every score replays the same starting traffic layouts: N episodes are layouts
+`--seed` to `--seed` + N - 1 (0 to N - 1 by default). So models are compared on the
+same roads, and the same model always scores the same. Scores before 2026-12-10
+used fresh random traffic each time.
+
+After scoring, it replays some of the scored layouts with video, so each video
+is exactly an episode in the score. By default that's every crash plus the
+first 3 finished episodes; `--record crashes`, `all` or `none` change it. Videos
+are saved in `<run>/videos/` as, for example, `layout-11_crashed_1.62.mp4`, and
+each replay is checked against the score.
 """
 
 import argparse
@@ -27,9 +36,7 @@ import highway_env
 import numpy as np
 from stable_baselines3 import DQN, PPO
 from stable_baselines3.common.env_util import make_vec_env
-from stable_baselines3.common.evaluation import evaluate_policy
-from stable_baselines3.common.monitor import Monitor
-from stable_baselines3.common.vec_env import SubprocVecEnv
+from stable_baselines3.common.vec_env import SubprocVecEnv, VecEnv
 
 gym.register_envs(highway_env)
 
@@ -46,34 +53,29 @@ def make_envs(seed: int | None = None):
 
 
 class FixedLayouts(gym.Wrapper):
-    """Starts each episode from the next seed in a fixed sequence: first, first + step, ...
+    """Starts each episode from the next layout in its list.
 
-    The traffic is random only when an episode starts, so the same seed gives the
-    same starting layout, whatever seed the caller asks for.
+    A layout is the seed the episode starts from. The traffic is random only when
+    an episode starts, so the same seed always gives the same starting layout.
+    Once the list runs out, episodes start from fresh random traffic.
     """
 
-    def __init__(self, env: gym.Env, first: int, step: int):
+    def __init__(self, env: gym.Env, layouts=()):
         super().__init__(env)
-        self.next_seed = first
-        self.step_size = step
+        self.set_layouts(layouts)
+
+    def set_layouts(self, layouts) -> None:
+        self.layouts = list(layouts)
 
     def reset(self, *, seed=None, options=None):
-        seed, self.next_seed = self.next_seed, self.next_seed + self.step_size
+        seed = self.layouts.pop(0) if self.layouts else None
         return self.env.reset(seed=seed, options=options)
 
 
-def make_eval_envs(first_seed: int):
-    """Parallel copies that replay the same traffic layouts on every call.
-
-    Copy i plays seeds first_seed + i, + i + N_ENVS, ..., so a given number of
-    episodes always covers the same layouts while N_ENVS stays the same.
-    """
-    env_id, env_config, n_envs = config.ENV_ID, dict(config.ENV_CONFIG), config.N_ENVS
-
-    def maker(index: int):
-        return lambda: Monitor(FixedLayouts(gym.make(env_id, config=env_config), first_seed + index, n_envs))
-
-    return SubprocVecEnv([maker(index) for index in range(n_envs)])
+def make_eval_envs() -> SubprocVecEnv:
+    """Parallel copies for scoring. `play_layouts` gives each one its layouts."""
+    env_id, env_config = config.ENV_ID, dict(config.ENV_CONFIG)
+    return SubprocVecEnv([lambda: FixedLayouts(gym.make(env_id, config=env_config))] * config.N_ENVS)
 
 
 def latest_run() -> Path:
@@ -114,54 +116,90 @@ def trained_reward(run_dir: Path) -> dict:
     return {}
 
 
-class DrivingStats:
-    """Adds up what happened in eval episodes, whichever reward they were scored on."""
+def play_layouts(model: DQN | PPO, env: VecEnv, layouts: list[int]) -> list[dict]:
+    """Play each layout once with the model's best actions, spread over the copies.
 
-    def __init__(self, n_envs: int):
-        self.travelled = np.zeros(n_envs)
-        self.steps = np.zeros(n_envs, dtype=int)
-        self.distances = []
-        self.lengths = []
+    Returns one result per layout, in order: its reward, decisions made, metres
+    covered and whether it crashed.
+    """
+    n_envs = env.num_envs
+    queues = [layouts[i::n_envs] for i in range(n_envs)]
+    for i, queue in enumerate(queues):
+        env.env_method("set_layouts", queue, indices=[i])
+    playing = [queue.pop(0) if queue else None for queue in queues]
+    reward = np.zeros(n_envs)
+    distance = np.zeros(n_envs)
+    steps = np.zeros(n_envs, dtype=int)
+    results = {}
 
-    def update(self, local_vars: dict, _globals: dict | None = None) -> None:
-        """Take one env's step, as evaluate_policy passes it to a callback."""
-        i = local_vars["i"]
-        # Each decision lasts a fixed simulated time, so speed gives the metres covered.
-        self.travelled[i] += local_vars["info"]["speed"] / config.decisions_per_second()
-        self.steps[i] += 1
-        if local_vars["done"]:
-            self.distances.append(float(self.travelled[i]))
-            self.lengths.append(int(self.steps[i]))
-            self.travelled[i] = 0
-            self.steps[i] = 0
+    obs = env.reset()
+    while len(results) < len(layouts):
+        actions, _ = model.predict(obs, deterministic=True)
+        obs, rewards, dones, infos = env.step(actions)
+        for i in range(n_envs):
+            if playing[i] is None:  # this copy has finished its layouts
+                continue
+            reward[i] += rewards[i]
+            # Each decision lasts a fixed simulated time, so speed gives the metres covered.
+            distance[i] += infos[i]["speed"] / config.decisions_per_second()
+            steps[i] += 1
+            if dones[i]:
+                results[playing[i]] = dict(
+                    layout=playing[i],
+                    reward=float(reward[i]),
+                    steps=int(steps[i]),
+                    distance=float(distance[i]),
+                    crashed=bool(infos[i]["crashed"]),
+                )
+                reward[i] = distance[i] = steps[i] = 0
+                playing[i] = queues[i].pop(0) if queues[i] else None
+    return [results[layout] for layout in layouts]
 
-    def results(self) -> dict:
-        lengths = np.array(self.lengths)
-        return {
-            "crash_rate": float(np.mean(lengths < config.max_episode_steps())),
-            "mean_distance": float(np.mean(self.distances)),
-            "mean_speed": float(np.sum(self.distances) / (np.sum(lengths) / config.decisions_per_second())),
-        }
 
+def score(
+    model: DQN | PPO,
+    episodes: int = config.EVAL_EPISODES,
+    seed: int = config.EVAL_SEED,
+    env: VecEnv | None = None,
+) -> dict:
+    """Score the model on layouts seed to seed + episodes - 1.
 
-def score(model: DQN | PPO, episodes: int = config.EVAL_EPISODES, seed: int = config.EVAL_SEED) -> dict:
-    env = make_eval_envs(seed)
-    stats = DrivingStats(env.num_envs)
-    rewards, lengths = evaluate_policy(
-        model,
-        env,
-        n_eval_episodes=episodes,
-        deterministic=True,
-        return_episode_rewards=True,
-        callback=stats.update,
-    )
-    env.close()
+    Pass `env` to reuse one set of copies, as mid-training evals do.
+    """
+    own_env = env is None
+    if own_env:
+        env = make_eval_envs()
+    episodes_played = play_layouts(model, env, list(range(seed, seed + episodes)))
+    if own_env:
+        env.close()
+    rewards = np.array([episode["reward"] for episode in episodes_played])
+    steps = np.array([episode["steps"] for episode in episodes_played])
+    distances = np.array([episode["distance"] for episode in episodes_played])
     return {
         "mean_reward": float(np.mean(rewards)),
         "std_reward": float(np.std(rewards)),
-        "mean_steps": float(np.mean(lengths)),
-        **stats.results(),
+        "mean_steps": float(np.mean(steps)),
+        "crash_rate": float(np.mean([episode["crashed"] for episode in episodes_played])),
+        "mean_distance": float(np.mean(distances)),
+        "mean_speed": float(np.sum(distances) / (np.sum(steps) / config.decisions_per_second())),
+        "episodes": episodes_played,
     }
+
+
+RECORD_CHOICES = ["some", "crashes", "all", "none"]
+
+
+def episodes_to_record(episodes: list[dict], which: str) -> list[dict]:
+    """Pick the scored episodes to film: see config.RECORD."""
+    if which == "all":
+        return episodes
+    crashes = [episode for episode in episodes if episode["crashed"]]
+    if which == "crashes":
+        return crashes
+    if which == "some":
+        finished = [episode for episode in episodes if not episode["crashed"]][: config.RECORD_FINISHED]
+        return sorted(crashes + finished, key=lambda episode: episode["layout"])
+    return []
 
 
 def describe(results: dict) -> str:
@@ -185,6 +223,12 @@ if __name__ == "__main__":
         help="First traffic layout. Keep the default so every model drives the same roads.",
     )
     parser.add_argument("--config-reward", action="store_true", help="Use config.py's reward, not the run's own.")
+    parser.add_argument(
+        "--record",
+        choices=RECORD_CHOICES,
+        default=config.RECORD,
+        help="Which scored episodes get videos: crashes plus a few finished ones (some), or the others.",
+    )
     args = parser.parse_args()
 
     run_dir = Path(args.run_dir) if args.run_dir else latest_run()
@@ -193,9 +237,16 @@ if __name__ == "__main__":
     print(f"Scoring {run_dir} over {args.episodes} episodes...")
     if args.model and not args.model.is_file():
         parser.error(f"--model file not found: {args.model}")
-    result = describe(score(load_best(run_dir, args.model), args.episodes, args.seed))
+    model = load_best(run_dir, args.model)
+    results = score(model, args.episodes, args.seed)
+    result = describe(results)
     print(result)
     stamp = datetime.now().isoformat(timespec="minutes")
     with (run_dir / "eval.txt").open("a", encoding="utf-8") as log:
         model_note = f"  model={args.model.as_posix()}" if args.model else ""
         log.write(f"{stamp}{model_note}  episodes={args.episodes}  seed={args.seed}  reward={config.ENV_CONFIG}  {result}\n")
+    chosen = episodes_to_record(results["episodes"], args.record)
+    if chosen:
+        from record_video import record_episodes  # draws frames, so only loaded when needed
+
+        record_episodes(run_dir, model, chosen)

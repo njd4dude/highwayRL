@@ -15,7 +15,8 @@ either, with `--right-lane-reward 0.5` doing the same for the rightmost lane's
 reward. `--x-range 100` scales car distances by 100 m instead of 200 m, and can't
 be combined with resuming a run that used another range. `--seed 1` sets the
 run's random seed, so compare settings over several seeds, since one run can be
-luck.
+luck. When the run ends, it records videos of the final score's crashes and its
+first 3 finished episodes; `--record crashes`, `all` or `none` change that.
 
 To continue from a saved model, in a new run folder:
     python train.py --resume runs/<run>/model.zip --timesteps 60000 --name ...
@@ -48,34 +49,45 @@ import config  # first, to limit math threads before torch loads
 
 from stable_baselines3 import DQN, PPO
 from stable_baselines3.common.base_class import BaseAlgorithm
-from stable_baselines3.common.callbacks import CheckpointCallback, EvalCallback
+from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 from stable_baselines3.common.logger import configure
 from stable_baselines3.common.buffers import ReplayBuffer
 from stable_baselines3.common.save_util import load_from_pkl
 import numpy as np
 
-from evaluate import DrivingStats, describe, load_best, make_envs, make_eval_envs, run_algo, score
+from evaluate import RECORD_CHOICES, describe, episodes_to_record, load_best, make_envs, make_eval_envs, run_algo, score
 
 MODELS = {"dqn": DQN, "ppo": PPO}
 
 
-class DrivingEvalCallback(EvalCallback):
-    """Also logs crash rate, speed and distance, which compare across rewards."""
+class LayoutEvalCallback(BaseCallback):
+    """Scores the model on fixed layouts every `eval_freq` calls and keeps the best one.
 
-    def _log_success_callback(self, locals_: dict, globals_: dict) -> None:
-        super()._log_success_callback(locals_, globals_)
-        self.stats.update(locals_)
+    It's the same scoring as evaluate.py, on its own set of layouts, so the layouts
+    that pick best_model.zip aren't the ones it's then scored on.
+    """
+
+    def __init__(self, eval_env, episodes: int, seed: int, eval_freq: int, best_path: Path):
+        super().__init__()
+        self.eval_env = eval_env
+        self.episodes = episodes
+        self.seed = seed
+        self.eval_freq = eval_freq
+        self.best_path = best_path
+        self.best_reward = -np.inf
 
     def _on_step(self) -> bool:
-        evaluating = self.eval_freq > 0 and self.n_calls % self.eval_freq == 0
-        if evaluating:
-            self.stats = DrivingStats(self.eval_env.num_envs)
-        keep_going = super()._on_step()
-        if evaluating:
-            for name, value in self.stats.results().items():
-                self.logger.record(f"eval/{name}", value)
-            self.logger.dump(self.num_timesteps)
-        return keep_going
+        if self.n_calls % self.eval_freq:
+            return True
+        results = score(self.model, self.episodes, self.seed, self.eval_env)
+        for name in ("mean_reward", "crash_rate", "mean_distance", "mean_speed"):
+            self.logger.record(f"eval/{name}", results[name])
+        self.logger.record("eval/mean_ep_length", results["mean_steps"])
+        self.logger.dump(self.num_timesteps)
+        if results["mean_reward"] > self.best_reward:
+            self.best_reward = results["mean_reward"]
+            self.model.save(self.best_path / "best_model.zip")
+        return True
 
 
 def _copy_into_buffer(old: ReplayBuffer, new: ReplayBuffer) -> None:
@@ -198,6 +210,7 @@ def train(
     exploration_fraction: float | None = None,
     target_update_interval: int | None = None,
     buffer_size: int | None = None,
+    record: str = config.RECORD,
 ) -> Path:
     settings = config.ALGORITHMS[algo]
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -207,7 +220,7 @@ def train(
     print(f"Run folder: {run_dir}")
 
     env = make_envs(seed)
-    eval_env = make_eval_envs(config.TRAIN_EVAL_SEED)
+    eval_env = make_eval_envs()
     overrides = {"learning_rate": learning_rate} if learning_rate else {}
     if gamma is not None:
         overrides["gamma"] = gamma
@@ -239,13 +252,12 @@ def train(
             save_path=str(run_dir / "checkpoints"),
             name_prefix=algo,
         ),
-        DrivingEvalCallback(
+        LayoutEvalCallback(
             eval_env,
-            n_eval_episodes=config.TRAIN_EVAL_EPISODES,
+            episodes=config.TRAIN_EVAL_EPISODES,
+            seed=config.TRAIN_EVAL_SEED,
             eval_freq=max(settings["eval_steps"] * config.decisions_per_second() // config.N_ENVS, 1),
-            deterministic=True,
-            best_model_save_path=str(run_dir),
-            verbose=0,
+            best_path=run_dir,
         ),
     ]
 
@@ -268,8 +280,14 @@ def train(
     eval_env.close()
 
     print(f"Final eval over {config.EVAL_EPISODES} episodes...")
-    results = score(load_best(run_dir))
+    best = load_best(run_dir)
+    results = score(best)
     print(describe(results))
+    chosen = episodes_to_record(results["episodes"], record)
+    if chosen:
+        from record_video import record_episodes  # draws frames, so only loaded when needed
+
+        record_episodes(run_dir, best, chosen)
     _write_run_log(run_dir, model, algo, seconds, results, hypothesis, change, seed)
     _add_experiment(run_dir, results, hypothesis, change)
     print(f"Saved models to {run_dir}")
@@ -323,6 +341,12 @@ if __name__ == "__main__":
     parser.add_argument("--right-lane-reward", type=float, help="Rightmost lane reward, like 0.5. Works with --default-reward.")
     parser.add_argument("--decisions-per-second", type=int, help="Defaults to 1. Scale --timesteps and --gamma to match.")
     parser.add_argument("--x-range", type=float, help="Metres that car distances are scaled by. Defaults to 200.")
+    parser.add_argument(
+        "--record",
+        choices=RECORD_CHOICES,
+        default=config.RECORD,
+        help="Which of the final score's episodes get videos: crashes plus a few finished ones (some), or the others.",
+    )
     parser.add_argument("--seed", type=int, help="Repeat a setting with different seeds to see how much is luck.")
     parser.add_argument("--resume", type=Path, help="A saved .zip to continue from. Sets the algorithm too.")
     parser.add_argument("--name", required=True, help="Short label for the folder, like penalty10.")
@@ -342,5 +366,5 @@ if __name__ == "__main__":
     train(
         algo, args.timesteps, args.name, args.hypothesis, args.change, args.learning_rate,
         args.resume, args.seed, args.gamma, args.exploration_fraction, args.target_update_interval,
-        args.buffer_size,
+        args.buffer_size, args.record,
     )
