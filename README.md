@@ -38,9 +38,9 @@ python train.py --name penalty10 --hypothesis "Fewer crashes" --change "Crash pe
 # continue a saved model for 60,000 more steps, in a new run folder
 python train.py --resume runs/<run>/model.zip --timesteps 60000 --name ... --hypothesis ... --change ...
 python evaluate.py          # score the newest run on the reward it trained with
-python record_video.py      # save replays, with what the model saw and DQN's Q-values, into the newest run's folder
-python record_video.py --episodes 48 --crashes-only   # just the crashes from the 48 layouts evaluate.py scores on
-python record_video.py --watch   # watch the newest run live in a window
+python evaluate.py                    # score, then save videos of the crashes and 3 finished episodes, with what the model saw and DQN's Q-values
+python evaluate.py --record all       # videos of every scored episode (or crashes, or none)
+python record_video.py --watch        # watch the newest run live in a window
 
 tensorboard --logdir runs   # watch training
 ```
@@ -87,7 +87,7 @@ itself. Crash rate, speed and distance curves compare across every group.
 | `RUN_LOG.md`      | Hypothesis, change, result and conclusion of every run   |
 | `train.py`        | Trains DQN or PPO, keeping the best-scoring model under `runs/` |
 | `evaluate.py`     | Scores a run: reward, steps survived, crash rate         |
-| `record_video.py` | Saves `.mp4` replays of a run                            |
+| `record_video.py` | Draws the videos for `--record`, and `--watch` shows a run live |
 | `try_env.py`      | Plays random actions, to check the install               |
 
 ## Notes
@@ -97,9 +97,10 @@ itself. Crash rate, speed and distance curves compare across every group.
   16 envs reached 48. `config.py` sets the one-thread limit.
 - DQN can get worse late in training, so each run keeps `best_model.zip`, the
   top mid-training eval, beside `model.zip`, the last step. `evaluate.py` and
-  `record_video.py` use the best one. The eval that picks it is only 24
-  episodes, so its score runs a little high: trust the final eval in `run.txt`.
-- `crash_rate` counts episodes that ended before step 40.
+  `record_video.py` use the best one. The eval that picks it is only 48
+  episodes on its own layouts, so its score runs a little high: trust the final
+  eval in `run.txt`.
+- `crash_rate` counts episodes where the car crashed.
 - Findings and the current ranking are in [EXPERIMENTS.md](EXPERIMENTS.md), and
   every run's details in [RUN_LOG.md](RUN_LOG.md).
 - Fixed-action baselines over 200 episodes, with the default reward: always `SLOWER` scores 28.09 with

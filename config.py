@@ -151,5 +151,10 @@ ALGORITHMS = {
 }
 
 # --- Video recording ---
-VIDEO_EPISODES = 3
+# Which scored episodes get videos, unless --record says otherwise: "some" is
+# every crash plus the first few finished episodes, to see its usual driving on
+# the same layouts each time. The others are "crashes", "all" and "none".
+RECORD = "some"
+RECORD_FINISHED = 3
+WATCH_EPISODES = 3  # record_video.py --watch
 VIDEO_END_HOLD_FRAMES = 30  # 2 seconds on the last frame, to read how it ended

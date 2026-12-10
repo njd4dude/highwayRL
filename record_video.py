@@ -1,15 +1,10 @@
-"""Record replay videos of a trained agent, or watch it live in a window.
+"""Draw replay videos of scored episodes, or watch an agent live in a window.
 
-Usage:
-    python record_video.py                  # newest run
-    python record_video.py runs/<run>       # a specific run folder
-    python record_video.py --episodes 5
-    python record_video.py --episodes 48 --crashes-only   # the crashes in evaluate.py's score
-    python record_video.py --watch          # live window, no video saved
-
-Episodes play the same traffic layouts as `evaluate.py`: layout 0, 1, 2, ... from
-`--seed`. So `--episodes 48 --crashes-only` records exactly the layouts that crashed
-in a 48-episode score, and a layout can be rewatched after changing the model.
+Videos are made with `evaluate.py --record crashes` or `--record all`, which
+replays the scored layouts here, so every video is an episode in the score. To
+watch instead, with nothing saved:
+    python record_video.py --watch                  # newest run, layouts 0, 1, 2
+    python record_video.py runs/<run> --watch --seed 11 --episodes 1
 
 Videos land in `<run folder>/videos/` named by layout, outcome and reward, like
 `layout-00_finished_19.27.mp4` or `layout-11_crashed_1.62.mp4`, replacing any
@@ -276,35 +271,34 @@ def play_episode(env, model, collector: FrameCollector | None = None) -> tuple[f
     return total_reward, steps, info["crashed"]
 
 
-def record(run_dir: Path, episodes: int, seed: int, crashes_only: bool = False) -> None:
-    model = load_best(run_dir)
+def record_episodes(run_dir: Path, model, episodes: list[dict]) -> None:
+    """Replay scored episodes with video, checking each one ends as it did in the score."""
     env = gym.make(config.ENV_ID, render_mode="rgb_array", config=config.ENV_CONFIG)
     collector = FrameCollector(env)
-    env = FixedLayouts(env, seed, 1)
+    env = FixedLayouts(env)
+    folder = run_dir / "videos"
+    folder.mkdir(parents=True, exist_ok=True)
 
-    crashes = 0
-    for layout in range(seed, seed + episodes):
+    for scored in episodes:
+        layout = scored["layout"]
+        env.set_layouts([layout])
         collector.frames = []
         reward, steps, crashed = play_episode(env, model, collector)
-        crashes += crashed
-        if crashes_only and not crashed:
-            continue
-        folder = run_dir / "videos"
-        folder.mkdir(parents=True, exist_ok=True)
-        for old in [*folder.glob(f"layout-{layout:02d}.mp4"), *folder.glob(f"layout-{layout:02d}_*.mp4")]:
+        for old in folder.glob(f"layout-{layout:02d}_*.mp4"):
             old.unlink()
         outcome = "crashed" if crashed else "finished"
         path = folder / f"layout-{layout:02d}_{outcome}_{reward:.2f}.mp4"
         imageio.mimsave(path, collector.frames, fps=env.unwrapped.config["simulation_frequency"], macro_block_size=1)
-        print(f"{path}: reward {reward:.2f}, steps {steps}, crashed {crashed}")
-    print(f"{crashes} of {episodes} layouts crashed")
+        print(f"{path}: {steps} steps")
+        if (steps, crashed) != (scored["steps"], scored["crashed"]):
+            print(f"  Differs from the score: {scored['steps']} steps, crashed {scored['crashed']}")
     env.close()
 
 
 def watch(run_dir: Path, episodes: int, seed: int) -> None:
     model = load_best(run_dir)
     env = gym.make(config.ENV_ID, render_mode="human", config={**config.ENV_CONFIG, "real_time_rendering": True})
-    env = FixedLayouts(env, seed, 1)
+    env = FixedLayouts(env, range(seed, seed + episodes))
     for layout in range(seed, seed + episodes):
         reward, steps, crashed = play_episode(env, model)
         print(f"layout {layout}: reward {reward:.2f}, steps {steps}, crashed {crashed}")
@@ -314,15 +308,13 @@ def watch(run_dir: Path, episodes: int, seed: int) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", nargs="?", help="Run folder. Defaults to the newest.")
-    parser.add_argument("--episodes", type=int, default=config.VIDEO_EPISODES)
+    parser.add_argument("--episodes", type=int, default=config.WATCH_EPISODES)
     parser.add_argument("--seed", type=int, default=config.EVAL_SEED, help="First traffic layout, as in evaluate.py.")
-    parser.add_argument("--crashes-only", action="store_true", help="Play every layout but save only the crashes.")
-    parser.add_argument("--watch", action="store_true", help="Show a live window instead of saving videos.")
+    parser.add_argument("--watch", action="store_true", help="Show a live window. Videos come from evaluate.py --record.")
     args = parser.parse_args()
 
+    if not args.watch:
+        parser.error("to save videos, use evaluate.py --record crashes (or all); add --watch to watch live")
     run_dir = Path(args.run_dir) if args.run_dir else latest_run()
     config.ENV_CONFIG = trained_reward(run_dir)
-    if args.watch:
-        watch(run_dir, args.episodes, args.seed)
-    else:
-        record(run_dir, args.episodes, args.seed, args.crashes_only)
+    watch(run_dir, args.episodes, args.seed)

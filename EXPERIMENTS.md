@@ -18,6 +18,24 @@ the model it was resumed from, `raw_crash2/penalty2_chain/20261107_161057_dqn_24
 It already drives at top speed, so crashes cost nearly all of the missing 93 m:
 its episodes last 37.2 of 40 steps, and the 2.8 lost steps are about 84 m.
 
+## Starting recipe
+
+The settings to build new experiments on, and how sure each one is:
+
+| Setting | Value | How sure |
+|---|---|---|
+| Algorithm | DQN, two layers of 256 | Shown: PPO was safer but much slower |
+| Reward | No normalizing, -2 crash, defaults otherwise (0.4 speed, 0.1 right lane) | Shown over normalizing at 40k and 80k on 3 seeds; -2 against -5 is one run |
+| Gamma | 0.8 | 0.9 was no better (one run); 0.99 was unstable |
+| Learning rate | 5e-4 to 160k, then 2.5e-4 | One chain; the drop came with 80k more steps, so they aren't separated |
+| Replay buffer | 15k, or 50k from 240k on | 50k is unresolved; see Next experiments 1 |
+| Decisions a second | 1 | 2 was no better (one run) |
+| Training | About 240k steps, resuming from `model.zip` with its replay buffer | One chain; it levelled off at 240k |
+| Scoring | `best_model.zip` over 200 episodes on the fixed layouts | Fixed layouts since 2026-12-10 |
+
+To start from the best point rather than from scratch, resume
+`raw_crash2/penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed/model.zip`.
+
 ## Reading scores
 
 - **Distance, speed and crash rate compare across all runs.** Reward doesn't: it
@@ -114,18 +132,40 @@ scoring noise; "one run" means a single run each, so it could be luck.
   updates barely help. highway-fast-v0 trains about 7 times faster, but it's an
   easier task, so its results don't compare.
 
-## Open questions
+## Next experiments, ranked
 
-- Is the 50k buffer a real gain? Score the 2026-11-09 repeats over 200 episodes,
-  and finish or drop seed 2 with 50k.
-- Does 2 decisions a second work with a 30k buffer, holding the same driving as
-  15k at 1? Agreed as `240k-default-2hz-buffer30k-seed2`, not yet run.
-- Does the right lane reward matter? Needs 2 more seeds at 120k.
-- How does the best model crash? It crashed on 6 of evaluate.py's 48 layouts
-  (11, 12, 13, 30, 36 and 46); their videos are in its `videos/` folder as
-  `layout-NN.mp4`, recorded 2026-12-10.
-- Would a reward that pays for distance (no right lane reward, speed reward from 0
-  to 30 m/s) help? Not tried beyond the right lane part.
+Ranked by how much distance each could gain for its cost. Crashes cost about 84
+of the best model's missing 93 m, so anything aimed at crashes comes first.
+Training runs at about 32 steps a second, so 80k steps take about 45 minutes,
+and a 200-episode score about 4 minutes.
+
+1. **Rescore on the fixed layouts (about 30 minutes, no training).** Score the
+   top 3 runs and the four 2026-11-09 buffer repeats over 200 episodes. This
+   puts the ranking's leaders on the same roads and settles whether the 50k
+   buffer is a real gain. Seed 2 with 50k stopped at about 305k and can only be
+   scored from its `best_model.zip`, so mark it as incomplete.
+2. **Watch how the best model crashes (no training).** It crashed on 6 of the 48
+   layouts (11, 12, 13, 30, 36 and 46). Their videos are in its `videos/` folder,
+   named like `layout-11_crashed_1.62.mp4`. Whether the crashes come from its own
+   lane changes, cars cutting in, or closing too fast on a slower car decides
+   what to try in 3.
+3. **A change aimed at those crashes (about 45 minutes a seed).** Resume
+   `240k-penalty2-lr25`'s `model.zip` for 80k steps with one change on 2 seeds,
+   against the 15k-buffer repeats as the control. Candidates, depending on the
+   videos: a lane change penalty, seeing more cars or farther ahead, or a bigger
+   crash penalty.
+4. **A reward that pays for distance (about 45 minutes a seed).** No right lane
+   reward and a speed reward from 0 to 30 m/s, so each step's reward matches the
+   metres covered. It also answers whether the right lane reward matters, which
+   one seed left open. Resumed the same way as 3, on 2 seeds.
+5. **Check the recipe isn't luck (about 2 hours a seed).** The best chain is one
+   run. Rebuilding it from scratch to 240k on 2 more seeds shows whether 14%
+   crashes is repeatable. Expensive, so do it once 1 to 4 have picked the
+   settings to repeat.
+6. **2 decisions a second with a 30k buffer (about 2 hours).** Agreed as
+   `240k-default-2hz-buffer30k-seed2`, not yet run. Low priority: the 2 a second
+   chain is behind (1,069 m against 1,107 m), and this only tests whether its
+   buffer held it back.
 
 ## Ranking
 
