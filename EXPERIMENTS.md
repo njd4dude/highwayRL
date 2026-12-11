@@ -361,3 +361,25 @@ a second. highway-fast-v0 trains about 7 times faster with the same settings, bu
 it's an easier task (3 lanes, 20 cars, 30 s episodes, 5 simulated frames a
 second), so its results don't compare with highway-v0's.
 
+### Number of envs
+
+Measured on 2026-12-10 with nothing else running: simulation only, random
+actions, the not normalized -2 crash reward, one math thread per process, a
+minute at each count. The machine has 8 physical cores (16 logical). Steps a
+second, all envs together:
+
+| Envs | highway-v0 | highway-fast-v0 |
+|---|---|---|
+| 1 | 6.6 | 69 |
+| 4 | 24.4 | 168 |
+| 8 | 40.6 | 359 |
+| 12 (current) | 45.9 | 431 |
+| 16 | 49.6 | 494 |
+| 20 | 44.2 | 448 |
+
+Speed grows almost in step with envs up to the 8 physical cores, then flattens.
+16 envs is the fastest for both, about 8 to 15% over 12; 20 is slower than 16.
+Fewer than 12 envs is slower overall. In training, TensorBoard's `time/fps`
+on highway-v0 runs about 30 to 33, all envs together, since it also counts
+network updates, mid-training evals and checkpoints.
+
