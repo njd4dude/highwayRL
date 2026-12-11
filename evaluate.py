@@ -130,6 +130,16 @@ def load_best(run_dir: Path, path: Path | None = None) -> DQN | PPO:
     return model_class.load(path, device="cpu")
 
 
+def trained_env_id(run_dir: Path) -> str:
+    """Read which env a run trained on. Runs stopped before run.txt keep the current one."""
+    run_log = run_dir / "run.txt"
+    if run_log.is_file():
+        for line in run_log.read_text(encoding="utf-8").splitlines():
+            if line.startswith("env: "):
+                return line.removeprefix("env: ")
+    return config.ENV_ID
+
+
 def trained_reward(run_dir: Path) -> dict:
     """Read a run's reward settings. Runs from before they were logged used the default."""
     run_log = run_dir / "run.txt"
@@ -265,6 +275,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     run_dir = Path(args.run_dir) if args.run_dir else latest_run()
+    config.ENV_ID = trained_env_id(run_dir)
     if not args.config_reward:
         config.ENV_CONFIG = trained_reward(run_dir)
     print(f"Scoring {run_dir} over {args.episodes} episodes...")

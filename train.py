@@ -56,7 +56,9 @@ from stable_baselines3.common.buffers import ReplayBuffer
 from stable_baselines3.common.save_util import load_from_pkl
 import numpy as np
 
-from evaluate import RECORD_CHOICES, describe, episodes_to_record, load_best, make_envs, make_eval_envs, run_algo, score
+from evaluate import (
+    RECORD_CHOICES, describe, episodes_to_record, load_best, make_envs, make_eval_envs, run_algo, score, trained_env_id,
+)
 
 MODELS = {"dqn": DQN, "ppo": PPO}
 
@@ -309,7 +311,7 @@ REWARD_OPTIONS = ("collision_reward", "high_speed_reward", "right_lane_reward")
 
 def env_config_from_args(args: argparse.Namespace) -> dict:
     """ENV_CONFIG with this run's command line options applied."""
-    env_config = {} if args.default_reward else dict(config.ENV_CONFIG)
+    env_config = {"duration": config.EPISODE_SECONDS} if args.default_reward else dict(config.ENV_CONFIG)
     for name in REWARD_OPTIONS:
         value = getattr(args, name)
         if value is not None:
@@ -379,7 +381,10 @@ if __name__ == "__main__":
         if not args.resume.is_file():
             parser.error(f"--resume file not found: {args.resume}")
         source = args.resume.parent
-        algo = run_algo(source.parent if source.name == "checkpoints" else source)
+        source = source.parent if source.name == "checkpoints" else source
+        algo = run_algo(source)
+        if trained_env_id(source) != config.ENV_ID:
+            parser.error(f"{args.resume} trained on {trained_env_id(source)}, but config.py uses {config.ENV_ID}")
     dqn_only = (args.exploration_fraction, args.target_update_interval, args.buffer_size)
     if algo != "dqn" and any(option is not None for option in dqn_only):
         parser.error("--exploration-fraction, --target-update-interval and --buffer-size only apply to DQN")

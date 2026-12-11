@@ -30,7 +30,7 @@ from highway_env.road.lane import AbstractLane
 from PIL import Image, ImageDraw, ImageFont
 
 import config
-from evaluate import FixedLayouts, latest_run, load_best, trained_reward
+from evaluate import FixedLayouts, latest_run, load_best, trained_env_id, trained_reward
 
 gym.register_envs(highway_env)
 
@@ -316,5 +316,6 @@ if __name__ == "__main__":
     if not args.watch:
         parser.error("to save videos, use evaluate.py --record crashes (or all); add --watch to watch live")
     run_dir = Path(args.run_dir) if args.run_dir else latest_run()
+    config.ENV_ID = trained_env_id(run_dir)
     config.ENV_CONFIG = trained_reward(run_dir)
     watch(run_dir, args.episodes, args.seed)
