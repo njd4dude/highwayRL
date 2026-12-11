@@ -536,3 +536,38 @@ reconstructed afterwards from commits and notes, not written before training.
 - **Change:** 80,000 more steps on 240k-penalty2-lr25's model.zip with its saved 15k replay buffer, learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 1, with 30% of training episodes starting from the hard layouts the 240k model crashed on (from 1,000 layouts at seeds 1,000,000 and up, leaving out crashes before step 5) (resumed from runs/raw_crash2/penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed/model.zip). train.py stalled before its final score, so the score below is evaluate.py's over 200 fixed layouts
 - **Result:** mean_reward=16.42 +/- 5.14, mean_steps=36.5/40, crash_rate=18%, mean_speed=29.5m/s, mean_distance=1077m (200 episodes)
 - **Conclusion:** Not supported: 18% and 1,077 m against the 15k repeat's 20% and 1,070 m on the same seed, and level with the 240k start (18%, 1,083 m), all within noise. Two reasons it may have had little effect: only the last few steps of a hard episode are the critical moment, and continuing from 240k leaves exploration at 5%, so the model rarely tries a different move there. One run.
+
+### fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261210_165801_dqn_80k-fast-penalty2-lr25-seed1
+
+- **Hypothesis:** A fresh 80k DQN run on highway-fast-v0 with the best highway-v0 settings sets the baseline for the fast env, in about 5 minutes
+- **Change:** First run on highway-fast-v0 (3 lanes, 20 cars, 5 frames a second, 40 s episodes), fresh: no normalizing, -2 crash reward, learning_rate 2.5e-4, 15k buffer, seed 1
+- **Result:** mean_reward=8.94 +/- 6.27, mean_steps=27.6/40, crash_rate=48%, mean_speed=27.3m/s, mean_distance=754m (48 episodes)
+- **Conclusion:** Baseline set. On the 200 fixed layouts it scores 36% crashes and 864 m at 27.0 m/s; the 48-episode 48% above was 12 points too harsh. Trained in 5.4 minutes at about 250 fps, against about 45 minutes on highway-v0.
+
+### fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261210_171601_dqn_130k-fast-penalty2-lr25-seed1-resumed
+
+- **Hypothesis:** Training 50k more steps on highway-fast-v0 keeps cutting the 80k run's 48% crash rate and raising its 754 m distance
+- **Change:** 50,000 more steps on 80k-fast-penalty2-lr25-seed1's model.zip with its saved 15k replay buffer, same learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 1 (resumed from runs/fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261210_165801_dqn_80k-fast-penalty2-lr25-seed1/model.zip)
+- **Result:** mean_reward=13.49 +/- 5.83, mean_steps=34.3/40, crash_rate=23%, mean_speed=28.4m/s, mean_distance=973m (48 episodes)
+- **Conclusion:** Supported: 28% crashes and 968 m on the 200 fixed layouts, against 36% and 864 m at 80k. Trained in 3.5 minutes.
+
+### fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261210_172107_dqn_180k-fast-penalty2-lr25-seed1-resumed
+
+- **Hypothesis:** 50k more steps on highway-fast-v0 keeps improving on the 130k run's 23% crash rate and 973 m
+- **Change:** 50,000 more steps on 130k-fast-penalty2-lr25-seed1-resumed's model.zip with its saved 15k replay buffer, same learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 1 (resumed from runs/fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261210_171601_dqn_130k-fast-penalty2-lr25-seed1-resumed/model.zip)
+- **Result:** mean_reward=13.42 +/- 5.50, mean_steps=35.3/40, crash_rate=25%, mean_speed=28.0m/s, mean_distance=989m (48 episodes)
+- **Conclusion:** Supported, but slowing: 23% crashes and 1,002 m on the 200 fixed layouts, against 28% and 968 m at 130k (+34 m after +104 m).
+
+### fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261210_172956_dqn_230k-fast-penalty2-lr25-seed1-resumed
+
+- **Hypothesis:** 50k more steps on highway-fast-v0 still improves on the 180k run's 23% crash rate and 1,002 m on the 200 fixed layouts, or shows it levelling off
+- **Change:** 50,000 more steps on 180k-fast-penalty2-lr25-seed1-resumed's model.zip with its saved 15k replay buffer, same learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 1 (resumed from runs/fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261210_172107_dqn_180k-fast-penalty2-lr25-seed1-resumed/model.zip)
+- **Result:** mean_reward=14.38 +/- 5.71, mean_steps=35.0/40, crash_rate=27%, mean_speed=29.0m/s, mean_distance=1013m (48 episodes)
+- **Conclusion:** Not supported: it got worse. 37% crashes and 959 m on the 200 fixed layouts with best_model.zip, 40% and 950 m with model.zip, both at about 29.1 m/s against 180k's 28.2. It drove faster and crashed more; the 48-episode 27% above hid the drop.
+
+### fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed
+
+- **Hypothesis:** Training on to 340k on highway-fast-v0 recovers from the 230k dip (37% crashes, 959 m) and beats 180k's 23% and 1,002 m on the 200 fixed layouts
+- **Change:** 110,000 more steps on 230k-fast-penalty2-lr25-seed1-resumed's model.zip with its saved 15k replay buffer, same learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 1 (resumed from runs/fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261210_172956_dqn_230k-fast-penalty2-lr25-seed1-resumed/model.zip)
+- **Result:** mean_reward=15.47 +/- 5.12, mean_steps=37.2/40, crash_rate=10%, mean_speed=28.7m/s, mean_distance=1069m (48 episodes)
+- **Conclusion:** Supported: the dip passed. 16% crashes and 1,040 m on the 200 fixed layouts with best_model.zip, 20% and 1,043 m with model.zip, the best fast-env model so far. Trained in under 8 minutes.
