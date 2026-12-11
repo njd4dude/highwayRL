@@ -118,6 +118,15 @@ scoring noise; "one run" means a single run each, so it could be luck.
   `best_model.zip`. The earlier 15k run without a set seed, `320k-penalty2-lr25`
   (24% on random traffic), wasn't rescored.
 
+**Training on hard cases**
+
+- **Starting 30% of training episodes from layouts the model crashed on didn't
+  help (one run).** 18% and 1,077 m against the matching 15k repeat's 20% and
+  1,070 m, within noise. The hard layouts were the 171 of 1,000 training-only
+  layouts (seeds 1,000,000 and up) the 240k model crashed on after step 4. It may
+  be too weak a signal: most steps of a hard episode are ordinary driving, and
+  exploration stays at 5% when continuing from 240k.
+
 **DQN settings that didn't help**
 
 - **Gamma 0.9 instead of 0.8: no clear change (one run).** 28% against 34% at 120k,
@@ -199,6 +208,7 @@ compare most fairly. All trained with no normalizing, -2 crash, learning rate
 | `20261109_093833_dqn_320k-penalty2-lr25-buffer15k-seed1-resumed` | 15k | 1070 m | 20% | 29.6 m/s | 16.42 / 20 |
 | `20261108_190824_dqn_320k-penalty2-lr25-buffer50k-resumed` | 50k | 1066 m | 20% | 29.7 m/s | 16.43 / 20 |
 | `20261109_111445_dqn_320k-penalty2-lr25-buffer15k-seed2-resumed` | 15k | 1053 m | 20% | 29.7 m/s | 16.21 / 20 |
+| `20261210_143039_dqn_320k-penalty2-lr25-hard30-seed1-resumed` (30% of episodes from hard layouts) | 15k | 1077 m | 18% | 29.5 m/s | 16.42 / 20 |
 
 ### All runs, random traffic
 

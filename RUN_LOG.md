@@ -529,3 +529,10 @@ reconstructed afterwards from commits and notes, not written before training.
 - **Change:** As 320k-penalty2-lr25-buffer50k-seed1-resumed, on seed 2. Stopped at about 305k of 320k, so it has no model.zip, replay buffer or run.txt, and train.py didn't log it; this entry was added by hand.
 - **Result:** best_model.zip on the 200 fixed layouts (2026-12-10): crash_rate=16%, mean_speed=29.6m/s, mean_distance=1093m
 - **Conclusion:** Close to the seed 1 50k run (14%, 1,098 m). Incomplete, so it can't be resumed.
+
+### raw_crash2/penalty2_chain/20261210_143039_dqn_320k-penalty2-lr25-hard30-seed1-resumed
+
+- **Hypothesis:** Starting 30% of training episodes from layouts the 240k model crashed on cuts crashes below the 15k repeats' 20% on seed 1
+- **Change:** 80,000 more steps on 240k-penalty2-lr25's model.zip with its saved 15k replay buffer, learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 1, with 30% of training episodes starting from the hard layouts the 240k model crashed on (from 1,000 layouts at seeds 1,000,000 and up, leaving out crashes before step 5) (resumed from runs/raw_crash2/penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed/model.zip). train.py stalled before its final score, so the score below is evaluate.py's over 200 fixed layouts
+- **Result:** mean_reward=16.42 +/- 5.14, mean_steps=36.5/40, crash_rate=18%, mean_speed=29.5m/s, mean_distance=1077m (200 episodes)
+- **Conclusion:** Not supported: 18% and 1,077 m against the 15k repeat's 20% and 1,070 m on the same seed, and level with the 240k start (18%, 1,083 m), all within noise. Two reasons it may have had little effect: only the last few steps of a hard episode are the critical moment, and continuing from 240k leaves exploration at 5%, so the model rarely tries a different move there. One run.

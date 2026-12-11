@@ -40,6 +40,7 @@ RUN_LOG.md. Ctrl+C stops early and still saves. Watch it with
 """
 
 import argparse
+import json
 import re
 import shutil
 from datetime import datetime
@@ -117,6 +118,7 @@ def _write_run_log(
     hypothesis: str,
     change: str,
     seed: int | None,
+    hard_note: str | None = None,
 ) -> None:
     lines = [
         f"hypothesis: {hypothesis}",
@@ -125,6 +127,7 @@ def _write_run_log(
         f"algo: {algo}",
         f"env_config: {config.ENV_CONFIG}",
         f"seed: {seed}",
+        f"hard_layouts: {hard_note}",
         f"trained_at: {datetime.now().isoformat(timespec='seconds')}",
         f"total_steps: {model.num_timesteps}",
         f"train_seconds: {seconds:.0f}",
@@ -211,6 +214,8 @@ def train(
     target_update_interval: int | None = None,
     buffer_size: int | None = None,
     record: str = config.RECORD,
+    hard_layouts: Path | None = None,
+    hard_fraction: float = config.HARD_FRACTION,
 ) -> Path:
     settings = config.ALGORITHMS[algo]
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -219,7 +224,10 @@ def train(
     run_dir.mkdir(parents=True)
     print(f"Run folder: {run_dir}")
 
-    env = make_envs(seed)
+    hard = json.loads(hard_layouts.read_text(encoding="utf-8")) if hard_layouts else None
+    env = make_envs(seed, hard, hard_fraction)
+    if hard:
+        print(f"{hard_fraction:.0%} of training episodes start from {len(hard)} hard layouts in {hard_layouts}")
     eval_env = make_eval_envs()
     overrides = {"learning_rate": learning_rate} if learning_rate else {}
     if gamma is not None:
@@ -288,7 +296,8 @@ def train(
         from record_video import record_episodes  # draws frames, so only loaded when needed
 
         record_episodes(run_dir, best, chosen)
-    _write_run_log(run_dir, model, algo, seconds, results, hypothesis, change, seed)
+    hard_note = f"{len(hard)} layouts from {hard_layouts.as_posix()}, {hard_fraction:.0%} of episodes" if hard else None
+    _write_run_log(run_dir, model, algo, seconds, results, hypothesis, change, seed, hard_note)
     _add_experiment(run_dir, results, hypothesis, change)
     print(f"Saved models to {run_dir}")
     return run_dir
@@ -342,6 +351,17 @@ if __name__ == "__main__":
     parser.add_argument("--decisions-per-second", type=int, help="Defaults to 1. Scale --timesteps and --gamma to match.")
     parser.add_argument("--x-range", type=float, help="Metres that car distances are scaled by. Defaults to 200.")
     parser.add_argument(
+        "--hard-layouts",
+        type=Path,
+        help="A .json of layouts from evaluate.py --save-crashes. Some training episodes start from them.",
+    )
+    parser.add_argument(
+        "--hard-fraction",
+        type=float,
+        default=config.HARD_FRACTION,
+        help="Share of training episodes that start from a hard layout. Defaults to 0.3.",
+    )
+    parser.add_argument(
         "--record",
         choices=RECORD_CHOICES,
         default=config.RECORD,
@@ -366,5 +386,5 @@ if __name__ == "__main__":
     train(
         algo, args.timesteps, args.name, args.hypothesis, args.change, args.learning_rate,
         args.resume, args.seed, args.gamma, args.exploration_fraction, args.target_update_interval,
-        args.buffer_size, args.record,
+        args.buffer_size, args.record, args.hard_layouts, args.hard_fraction,
     )

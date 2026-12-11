@@ -96,6 +96,12 @@ EVAL_EPISODES = 48  # final score, also used by evaluate.py
 # pick best_model.zip aren't the ones it's then scored on.
 EVAL_SEED = 0
 TRAIN_EVAL_SEED = 100_000
+# Hard layouts for training (train.py --hard-layouts) are found on their own
+# seeds, so training never sees the layouts it's scored on. Crashes in the first
+# few steps are left out: the car starts too close to another to do anything.
+HARD_SEARCH_SEED = 1_000_000
+HARD_MIN_STEPS = 5
+HARD_FRACTION = 0.3  # share of training episodes that start from a hard layout
 # Mid-training evals pick best_model.zip. 24 episodes misjudged checkpoints by 15
 # to 20 points of crash rate, so they use 48 (a multiple of the 12 envs), half as
 # often, for the same eval time.
