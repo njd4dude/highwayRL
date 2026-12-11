@@ -109,6 +109,14 @@ TRAIN_EVAL_SEED = 100_000
 HARD_SEARCH_SEED = 1_000_000
 HARD_MIN_STEPS = 5
 HARD_FRACTION = 0.3  # share of training episodes that start from a hard layout
+# Pre-crash starts (evaluate.py --save-precrash, train.py --precrash) begin an
+# episode PRECRASH_LEAD decisions before a crash the model made, by replaying its
+# own actions up to there. A share is held out to test on, never trained on.
+# Their videos start PRECRASH_CONTEXT decisions earlier, to show the lead-up.
+PRECRASH_LEAD = 5
+PRECRASH_HELDOUT = 0.2
+PRECRASH_SPLIT_SEED = 0
+PRECRASH_CONTEXT = 3
 # Mid-training evals pick best_model.zip. 24 episodes misjudged checkpoints by 15
 # to 20 points of crash rate, so they use 48 (a multiple of the 12 envs), half as
 # often, for the same eval time.

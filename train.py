@@ -218,6 +218,8 @@ def train(
     record: str = config.RECORD,
     hard_layouts: Path | None = None,
     hard_fraction: float = config.HARD_FRACTION,
+    precrash: Path | None = None,
+    exploration_final_eps: float | None = None,
 ) -> Path:
     settings = config.ALGORITHMS[algo]
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -227,15 +229,20 @@ def train(
     print(f"Run folder: {run_dir}")
 
     hard = json.loads(hard_layouts.read_text(encoding="utf-8")) if hard_layouts else None
+    if precrash:  # only the training share: the held-out starts are for testing
+        hard = json.loads(precrash.read_text(encoding="utf-8"))["train"]
     env = make_envs(seed, hard, hard_fraction)
     if hard:
-        print(f"{hard_fraction:.0%} of training episodes start from {len(hard)} hard layouts in {hard_layouts}")
+        kind = "pre-crash starts" if precrash else "hard layouts"
+        print(f"{hard_fraction:.0%} of training episodes start from {len(hard)} {kind} in {precrash or hard_layouts}")
     eval_env = make_eval_envs()
     overrides = {"learning_rate": learning_rate} if learning_rate else {}
     if gamma is not None:
         overrides["gamma"] = gamma
     if exploration_fraction is not None:
         overrides["exploration_fraction"] = exploration_fraction
+    if exploration_final_eps is not None:
+        overrides["exploration_final_eps"] = exploration_final_eps
     if target_update_interval is not None:
         overrides["target_update_interval"] = target_update_interval
     if buffer_size is not None:
@@ -298,7 +305,10 @@ def train(
         from record_video import record_episodes  # draws frames, so only loaded when needed
 
         record_episodes(run_dir, best, chosen)
-    hard_note = f"{len(hard)} layouts from {hard_layouts.as_posix()}, {hard_fraction:.0%} of episodes" if hard else None
+    hard_note = None
+    if hard:
+        kind = "pre-crash starts" if precrash else "layouts"
+        hard_note = f"{len(hard)} {kind} from {(precrash or hard_layouts).as_posix()}, {hard_fraction:.0%} of episodes"
     _write_run_log(run_dir, model, algo, seconds, results, hypothesis, change, seed, hard_note)
     _add_experiment(run_dir, results, hypothesis, change)
     print(f"Saved models to {run_dir}")
@@ -337,6 +347,12 @@ if __name__ == "__main__":
         help="DQN only: share of this run's steps that epsilon decays over. Defaults to 0.1.",
     )
     parser.add_argument(
+        "--exploration-final-eps",
+        type=float,
+        help="DQN only: the share of random actions epsilon settles at. Defaults to 0.05. "
+        "A resumed run is already there, so this sets its exploration.",
+    )
+    parser.add_argument(
         "--target-update-interval",
         type=int,
         help="DQN only: steps between target network updates. Defaults to 50.",
@@ -358,10 +374,16 @@ if __name__ == "__main__":
         help="A .json of layouts from evaluate.py --save-crashes. Some training episodes start from them.",
     )
     parser.add_argument(
+        "--precrash",
+        type=Path,
+        help="A .json from evaluate.py --save-precrash. Some training episodes start from its training "
+        "starts, a few decisions before a crash; its held-out ones aren't used.",
+    )
+    parser.add_argument(
         "--hard-fraction",
         type=float,
         default=config.HARD_FRACTION,
-        help="Share of training episodes that start from a hard layout. Defaults to 0.3.",
+        help="Share of training episodes that start from a hard layout or pre-crash start. Defaults to 0.3.",
     )
     parser.add_argument(
         "--record",
@@ -385,11 +407,15 @@ if __name__ == "__main__":
         algo = run_algo(source)
         if trained_env_id(source) != config.ENV_ID:
             parser.error(f"{args.resume} trained on {trained_env_id(source)}, but config.py uses {config.ENV_ID}")
-    dqn_only = (args.exploration_fraction, args.target_update_interval, args.buffer_size)
+    dqn_only = (args.exploration_fraction, args.exploration_final_eps, args.target_update_interval, args.buffer_size)
     if algo != "dqn" and any(option is not None for option in dqn_only):
-        parser.error("--exploration-fraction, --target-update-interval and --buffer-size only apply to DQN")
+        parser.error("--exploration-fraction, --exploration-final-eps, --target-update-interval and "
+                     "--buffer-size only apply to DQN")
+    if args.hard_layouts and args.precrash:
+        parser.error("use --hard-layouts or --precrash, not both")
     train(
         algo, args.timesteps, args.name, args.hypothesis, args.change, args.learning_rate,
         args.resume, args.seed, args.gamma, args.exploration_fraction, args.target_update_interval,
-        args.buffer_size, args.record, args.hard_layouts, args.hard_fraction,
+        args.buffer_size, args.record, args.hard_layouts, args.hard_fraction, args.precrash,
+        args.exploration_final_eps,
     )

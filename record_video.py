@@ -295,6 +295,66 @@ def record_episodes(run_dir: Path, model, episodes: list[dict]) -> None:
     env.close()
 
 
+class ReplayThenModel:
+    """Plays a pre-crash start's recorded actions up to its start step, then the model's.
+
+    Everything else (its Q-values for the panel) comes from the model.
+    """
+
+    def __init__(self, model, start: dict):
+        self.model = model
+        self.replay = start["actions"][: start["start_step"]]
+        self.made = 0
+
+    def __getattr__(self, name):
+        return getattr(self.model, name)
+
+    def predict(self, obs, deterministic=True):
+        self.made += 1
+        if self.made <= len(self.replay):
+            return np.array(self.replay[self.made - 1]), None
+        return self.model.predict(obs, deterministic=deterministic)
+
+
+def _label(frame: np.ndarray, text: str, colour) -> np.ndarray:
+    image = Image.fromarray(frame)
+    ImageDraw.Draw(image).text((8, 26), text, font=CAPTION_FONT, fill=colour, stroke_width=2, stroke_fill="black")
+    return np.asarray(image)
+
+
+def record_precrash(model, starts: list[dict], folder: Path) -> None:
+    """Film pre-crash starts: the lead-up, then the model driving from the start point.
+
+    Each video begins PRECRASH_CONTEXT decisions before the start point. Until the
+    start point the recorded actions are replayed, labelled "lead-up"; from there the
+    model drives, labelled as the start of training. With the model that made the
+    crashes, each video ends in the same crash, which is checked.
+    """
+    env = gym.make(config.ENV_ID, render_mode="rgb_array", config=config.ENV_CONFIG)
+    collector = FrameCollector(env)
+    env = FixedLayouts(env)
+    folder.mkdir(parents=True, exist_ok=True)
+    per_decision = env.unwrapped.config["simulation_frequency"] // env.unwrapped.config["policy_frequency"]
+    for start in starts:
+        env.set_layouts([start["layout"]])
+        collector.frames = []
+        _reward, steps, crashed = play_episode(env, ReplayThenModel(model, start), collector)
+        first = max(start["start_step"] - config.PRECRASH_CONTEXT, 0) * per_decision
+        handover = start["start_step"] * per_decision
+        frames = [
+            _label(frame, "lead-up (replayed)", (255, 210, 90))
+            if i < handover
+            else _label(frame, f"training starts here: model drives from step {start['start_step'] + 1}", (120, 255, 140))
+            for i, frame in enumerate(collector.frames)
+            if i >= first
+        ]
+        outcome = "crashed" if crashed else "avoided"
+        name = f"layout-{start['layout']}_start{start['start_step']}_crash{start['crash_step']}_{outcome}-at{steps}.mp4"
+        imageio.mimsave(folder / name, frames, fps=env.unwrapped.config["simulation_frequency"], macro_block_size=1)
+    env.close()
+    print(f"Saved {len(starts)} pre-crash videos to {folder}")
+
+
 def watch(run_dir: Path, episodes: int, seed: int) -> None:
     model = load_best(run_dir)
     env = gym.make(config.ENV_ID, render_mode="human", config={**config.ENV_CONFIG, "real_time_rendering": True})

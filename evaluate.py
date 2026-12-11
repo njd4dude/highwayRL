@@ -9,6 +9,10 @@ Usage:
     python evaluate.py runs/<run> --record none      # just the score, no videos
     python evaluate.py runs/<run> --episodes 1000 --seed 1000000 --record none --save-crashes hard.json
                                                      # find hard layouts for train.py --hard-layouts
+    python evaluate.py runs/<run> --model runs/<run>/model.zip --episodes 1000 --seed 1000000 \
+        --record none --save-precrash precrash.json  # pre-crash starts for train.py --precrash, with videos
+    python evaluate.py runs/<run> --precrash precrash.json --split heldout
+                                                     # score from the held-out pre-crash starts
 
 Runs are scored on the reward they trained with by default. Mean speed, distance
 and crash rate don't depend on the reward, so they compare across all runs. Each
@@ -44,13 +48,62 @@ from stable_baselines3.common.vec_env import SubprocVecEnv, VecEnv
 gym.register_envs(highway_env)
 
 
+def reset_to(env: gym.Env, start, options=None):
+    """Reset to a start: a layout seed, or a pre-crash start.
+
+    A pre-crash start is a dict with a layout and the actions the model took in it:
+    the first `start_step` of them are replayed straight away, so the episode picks
+    up a few decisions before the crash. The same layout and actions always give the
+    same traffic. They're stepped on the unwrapped env so the Monitor doesn't count them.
+    """
+    if not isinstance(start, dict):
+        return env.reset(seed=start, options=options)
+    obs, info = env.reset(seed=start["layout"], options=options)
+    for action in start["actions"][: start["start_step"]]:
+        obs, _reward, terminated, truncated, info = env.unwrapped.step(action)
+        if terminated or truncated:  # the replay is exact, so this shouldn't happen
+            return env.reset(seed=start["layout"], options=options)
+    return obs, info
+
+
+def precrash_starts(episodes: list[dict], lead: int = config.PRECRASH_LEAD) -> list[dict]:
+    """Pre-crash starts from scored episodes: each crash, `lead` decisions before it.
+
+    Early crashes are kept, unlike for --save-crashes: watching all 33 left out of the
+    first set (before step HARD_MIN_STEPS) showed every one could have been avoided.
+    A crash within `lead` decisions of the start begins at step 0.
+    """
+    return [
+        dict(
+            layout=episode["layout"],
+            crash_step=episode["steps"],
+            start_step=max(episode["steps"] - lead, 0),
+            actions=episode["actions"],
+        )
+        for episode in episodes
+        if episode["crashed"]
+    ]
+
+
+def split_precrash(starts: list[dict]) -> dict:
+    """Hold out a share of pre-crash starts for testing, the same way every time."""
+    order = np.random.default_rng(config.PRECRASH_SPLIT_SEED).permutation(len(starts))
+    held = set(order[: round(len(starts) * config.PRECRASH_HELDOUT)].tolist())
+    return dict(
+        lead=config.PRECRASH_LEAD,
+        train=[start for i, start in enumerate(starts) if i not in held],
+        heldout=[start for i, start in enumerate(starts) if i in held],
+    )
+
+
 class HardLayouts(gym.Wrapper):
-    """Starts a share of training episodes from layouts the model has crashed on.
+    """Starts a share of training episodes from hard starts: layouts the model has
+    crashed on, or pre-crash starts (see reset_to).
 
     The rest start from fresh random traffic, as without it.
     """
 
-    def __init__(self, env: gym.Env, layouts: list[int], fraction: float):
+    def __init__(self, env: gym.Env, layouts: list, fraction: float):
         super().__init__(env)
         self.layouts = layouts
         self.fraction = fraction
@@ -60,11 +113,11 @@ class HardLayouts(gym.Wrapper):
         if seed is not None:  # the first reset seeds the env's own random numbers
             self.rng = np.random.default_rng(seed)
         if self.layouts and self.rng.random() < self.fraction:
-            seed = int(self.rng.choice(self.layouts))
+            return reset_to(self.env, self.layouts[int(self.rng.integers(len(self.layouts)))], options)
         return self.env.reset(seed=seed, options=options)
 
 
-def make_envs(seed: int | None = None, hard_layouts: list[int] | None = None, hard_fraction: float = 0.0):
+def make_envs(seed: int | None = None, hard_layouts: list | None = None, hard_fraction: float = 0.0):
     """Parallel copies of the game, since one alone is very slow."""
     wrapper = dict(wrapper_class=HardLayouts, wrapper_kwargs=dict(layouts=hard_layouts, fraction=hard_fraction))
     return make_vec_env(
@@ -82,7 +135,8 @@ class FixedLayouts(gym.Wrapper):
 
     A layout is the seed the episode starts from. The traffic is random only when
     an episode starts, so the same seed always gives the same starting layout.
-    Once the list runs out, episodes start from fresh random traffic.
+    An entry can also be a pre-crash start (see reset_to). Once the list runs out,
+    episodes start from fresh random traffic.
     """
 
     def __init__(self, env: gym.Env, layouts=()):
@@ -93,8 +147,9 @@ class FixedLayouts(gym.Wrapper):
         self.layouts = list(layouts)
 
     def reset(self, *, seed=None, options=None):
-        seed = self.layouts.pop(0) if self.layouts else None
-        return self.env.reset(seed=seed, options=options)
+        if self.layouts:
+            return reset_to(self.env, self.layouts.pop(0), options)
+        return self.env.reset(seed=None, options=options)
 
 
 def make_eval_envs() -> SubprocVecEnv:
@@ -151,23 +206,25 @@ def trained_reward(run_dir: Path) -> dict:
     return {}
 
 
-def play_layouts(model: DQN | PPO, env: VecEnv, layouts: list[int]) -> list[dict]:
+def play_layouts(model: DQN | PPO, env: VecEnv, layouts: list) -> list[dict]:
     """Play each layout once with the model's best actions, spread over the copies.
 
-    Returns one result per layout, in order: its reward, decisions made, metres
-    covered and whether it crashed.
+    A layout can also be a pre-crash start (see reset_to); its counts start from the
+    point it picks up. Returns one result per layout, in order: its reward, decisions
+    made, metres covered, whether it crashed, and the actions taken.
     """
     n_envs = env.num_envs
     # Each copy plays its own block in order: with 200 layouts and 12 copies,
     # copy 0 plays 0-16, copy 1 plays 17-33, and so on. 200 doesn't divide by 12,
     # so the first 8 blocks have 17 layouts and the last 4 have 16.
-    queues = [block.tolist() for block in np.array_split(np.array(layouts, dtype=int), n_envs)]
+    queues = [block.tolist() for block in np.array_split(np.arange(len(layouts)), n_envs)]
     for i, queue in enumerate(queues):
-        env.env_method("set_layouts", queue, indices=[i])
+        env.env_method("set_layouts", [layouts[k] for k in queue], indices=[i])
     playing = [queue.pop(0) if queue else None for queue in queues]
     reward = np.zeros(n_envs)
     distance = np.zeros(n_envs)
     steps = np.zeros(n_envs, dtype=int)
+    taken = [[] for _ in range(n_envs)]
     results = {}
 
     obs = env.reset()
@@ -181,17 +238,23 @@ def play_layouts(model: DQN | PPO, env: VecEnv, layouts: list[int]) -> list[dict
             # Each decision lasts a fixed simulated time, so speed gives the metres covered.
             distance[i] += infos[i]["speed"] / config.decisions_per_second()
             steps[i] += 1
+            taken[i].append(int(actions[i]))
             if dones[i]:
+                start = layouts[playing[i]]
                 results[playing[i]] = dict(
-                    layout=playing[i],
+                    layout=start["layout"] if isinstance(start, dict) else int(start),
                     reward=float(reward[i]),
                     steps=int(steps[i]),
                     distance=float(distance[i]),
                     crashed=bool(infos[i]["crashed"]),
+                    actions=taken[i],
                 )
+                if isinstance(start, dict):
+                    results[playing[i]]["start"] = start
                 reward[i] = distance[i] = steps[i] = 0
+                taken[i] = []
                 playing[i] = queues[i].pop(0) if queues[i] else None
-    return [results[layout] for layout in layouts]
+    return [results[k] for k in range(len(layouts))]
 
 
 def score(
@@ -204,10 +267,15 @@ def score(
 
     Pass `env` to reuse one set of copies, as mid-training evals do.
     """
+    return score_starts(model, list(range(seed, seed + episodes)), env)
+
+
+def score_starts(model: DQN | PPO, starts: list, env: VecEnv | None = None) -> dict:
+    """Score the model on a list of starts: layout seeds or pre-crash starts."""
     own_env = env is None
     if own_env:
         env = make_eval_envs()
-    episodes_played = play_layouts(model, env, list(range(seed, seed + episodes)))
+    episodes_played = play_layouts(model, env, starts)
     if own_env:
         env.close()
     rewards = np.array([episode["reward"] for episode in episodes_played])
@@ -268,6 +336,15 @@ if __name__ == "__main__":
         help="Which scored episodes get videos: crashes plus a few finished ones (some), or the others.",
     )
     parser.add_argument(
+        "--save-precrash",
+        type=Path,
+        help=f"Save pre-crash starts ({config.PRECRASH_LEAD} decisions before each crash) to this .json, "
+        "split into train and held-out, for train.py --precrash, and film them all into "
+        "<run>/precrash/. Use a --seed far from 0, and the --model that will be trained on.",
+    )
+    parser.add_argument("--precrash", type=Path, help="Score from the pre-crash starts in this .json instead.")
+    parser.add_argument("--split", choices=["train", "heldout"], default="heldout", help="Which --precrash starts.")
+    parser.add_argument(
         "--save-crashes",
         type=Path,
         help="Save the crashed layouts to this .json, for train.py --hard-layouts. Use a --seed far from 0.",
@@ -282,13 +359,41 @@ if __name__ == "__main__":
     if args.model and not args.model.is_file():
         parser.error(f"--model file not found: {args.model}")
     model = load_best(run_dir, args.model)
+    stamp = datetime.now().isoformat(timespec="minutes")
+    model_note = f"  model={args.model.as_posix()}" if args.model else ""
+    if args.precrash:
+        starts = json.loads(args.precrash.read_text(encoding="utf-8"))[args.split]
+        results = score_starts(model, starts)
+        crashes = sum(episode["crashed"] for episode in results["episodes"])
+        result = (
+            f"{crashes} of {len(starts)} crashed ({results['crash_rate']:.0%}) from {config.PRECRASH_LEAD} "
+            f"decisions before the original crash, {results['mean_steps']:.1f} decisions on average"
+        )
+        print(result)
+        with (run_dir / "eval.txt").open("a", encoding="utf-8") as log:
+            log.write(f"{stamp}{model_note}  precrash={args.precrash.as_posix()}  split={args.split}  {result}\n")
+        chosen = episodes_to_record(results["episodes"], args.record)
+        if chosen:
+            from record_video import record_precrash
+
+            record_precrash(model, [episode["start"] for episode in chosen], run_dir / f"precrash_{args.split}")
+        raise SystemExit
     results = score(model, args.episodes, args.seed)
     result = describe(results)
     print(result)
-    stamp = datetime.now().isoformat(timespec="minutes")
     with (run_dir / "eval.txt").open("a", encoding="utf-8") as log:
-        model_note = f"  model={args.model.as_posix()}" if args.model else ""
         log.write(f"{stamp}{model_note}  episodes={args.episodes}  seed={args.seed}  reward={config.ENV_CONFIG}  {result}\n")
+    if args.save_precrash:
+        split = split_precrash(precrash_starts(results["episodes"]))
+        args.save_precrash.write_text(json.dumps(split) + "\n", encoding="utf-8")
+        print(
+            f"Saved {len(split['train'])} training and {len(split['heldout'])} held-out pre-crash starts to "
+            f"{args.save_precrash}, early crashes included"
+        )
+        from record_video import record_precrash
+
+        for name in ("train", "heldout"):
+            record_precrash(model, split[name], run_dir / "precrash" / name)
     if args.save_crashes:
         hard = [e["layout"] for e in results["episodes"] if e["crashed"] and e["steps"] >= config.HARD_MIN_STEPS]
         args.save_crashes.write_text(json.dumps(hard) + "\n", encoding="utf-8")
