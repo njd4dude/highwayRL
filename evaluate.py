@@ -7,6 +7,8 @@ Usage:
     python evaluate.py runs/<run> --model runs/<run>/checkpoints/dqn_100000_steps.zip
     python evaluate.py runs/<run> --record all       # videos of every episode
     python evaluate.py runs/<run> --record none      # just the score, no videos
+    python evaluate.py runs/<run> --episodes 1000 --seed 1000000 --record none --save-crashes hard.json
+                                                     # find hard layouts for train.py --hard-layouts
 
 Runs are scored on the reward they trained with by default. Mean speed, distance
 and crash rate don't depend on the reward, so they compare across all runs. Each
@@ -26,6 +28,7 @@ each replay is checked against the score.
 
 import argparse
 import ast
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -41,14 +44,36 @@ from stable_baselines3.common.vec_env import SubprocVecEnv, VecEnv
 gym.register_envs(highway_env)
 
 
-def make_envs(seed: int | None = None):
+class HardLayouts(gym.Wrapper):
+    """Starts a share of training episodes from layouts the model has crashed on.
+
+    The rest start from fresh random traffic, as without it.
+    """
+
+    def __init__(self, env: gym.Env, layouts: list[int], fraction: float):
+        super().__init__(env)
+        self.layouts = layouts
+        self.fraction = fraction
+        self.rng = np.random.default_rng()
+
+    def reset(self, *, seed=None, options=None):
+        if seed is not None:  # the first reset seeds the env's own random numbers
+            self.rng = np.random.default_rng(seed)
+        if self.layouts and self.rng.random() < self.fraction:
+            seed = int(self.rng.choice(self.layouts))
+        return self.env.reset(seed=seed, options=options)
+
+
+def make_envs(seed: int | None = None, hard_layouts: list[int] | None = None, hard_fraction: float = 0.0):
     """Parallel copies of the game, since one alone is very slow."""
+    wrapper = dict(wrapper_class=HardLayouts, wrapper_kwargs=dict(layouts=hard_layouts, fraction=hard_fraction))
     return make_vec_env(
         config.ENV_ID,
         n_envs=config.N_ENVS,
         seed=seed,
         vec_env_cls=SubprocVecEnv,
         env_kwargs=dict(config=config.ENV_CONFIG),
+        **(wrapper if hard_layouts else {}),
     )
 
 
@@ -232,6 +257,11 @@ if __name__ == "__main__":
         default=config.RECORD,
         help="Which scored episodes get videos: crashes plus a few finished ones (some), or the others.",
     )
+    parser.add_argument(
+        "--save-crashes",
+        type=Path,
+        help="Save the crashed layouts to this .json, for train.py --hard-layouts. Use a --seed far from 0.",
+    )
     args = parser.parse_args()
 
     run_dir = Path(args.run_dir) if args.run_dir else latest_run()
@@ -248,6 +278,10 @@ if __name__ == "__main__":
     with (run_dir / "eval.txt").open("a", encoding="utf-8") as log:
         model_note = f"  model={args.model.as_posix()}" if args.model else ""
         log.write(f"{stamp}{model_note}  episodes={args.episodes}  seed={args.seed}  reward={config.ENV_CONFIG}  {result}\n")
+    if args.save_crashes:
+        hard = [e["layout"] for e in results["episodes"] if e["crashed"] and e["steps"] >= config.HARD_MIN_STEPS]
+        args.save_crashes.write_text(json.dumps(hard) + "\n", encoding="utf-8")
+        print(f"Saved {len(hard)} crashed layouts to {args.save_crashes}, leaving out crashes before step {config.HARD_MIN_STEPS}")
     chosen = episodes_to_record(results["episodes"], args.record)
     if chosen:
         from record_video import record_episodes  # draws frames, so only loaded when needed
