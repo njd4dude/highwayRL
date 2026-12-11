@@ -1,4 +1,4 @@
-"""Shared settings for the highway-v0 project. Import this before numpy or torch."""
+"""Shared settings for the highway-env project. Import this before numpy or torch."""
 
 import os
 
@@ -8,7 +8,13 @@ import os
 for variable in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
     os.environ.setdefault(variable, "1")
 
-ENV_ID = "highway-v0"
+# highway-fast-v0 simulates about 10 times faster than highway-v0 (3 lanes, 20
+# cars, 5 physics frames a second instead of 4, 50 and 15), so experiments take
+# minutes. Its scores don't compare with highway-v0's. Runs before 2026-12-10
+# used highway-v0; each run.txt names its env, and evaluate.py uses that one.
+ENV_ID = "highway-fast-v0"
+SIMULATION_FREQUENCY = {"highway-v0": 15, "highway-fast-v0": 5}  # env defaults
+EPISODE_SECONDS = 40  # highway-v0's "duration" (fast defaults to 30); shorter episodes crashed
 
 # Reward changes from highway-env's defaults. By default, normalizing pays about
 # 0.7 a step just for staying alive, so always braking scored as well as any
@@ -16,6 +22,7 @@ ENV_ID = "highway-v0"
 # crashes cost more to stop the agent getting reckless. Rewards from runs under
 # different settings don't compare, so evaluate.py uses each run's own by default.
 ENV_CONFIG = dict(
+    duration=EPISODE_SECONDS,
     normalize_reward=False,
     collision_reward=-5,
 )
@@ -83,9 +90,9 @@ def decision_rate_config(decisions: int) -> dict:
 
     highway-env runs simulation_frequency // policy_frequency frames a decision, so
     15 frames a second at 2 decisions would drop a frame from each, and the 40 s
-    episode would only simulate 37 s. 16 fits exactly.
+    episode would only simulate 37 s. 16 fits exactly. The env's own rate is the base.
     """
-    frames_per_decision = -(-15 // decisions)
+    frames_per_decision = -(-SIMULATION_FREQUENCY[ENV_ID] // decisions)
     return dict(policy_frequency=decisions, simulation_frequency=frames_per_decision * decisions)
 
 
@@ -107,7 +114,6 @@ HARD_FRACTION = 0.3  # share of training episodes that start from a hard layout
 # often, for the same eval time.
 TRAIN_EVAL_EPISODES = 48
 TRAIN_EVAL_STEPS = 5_000
-EPISODE_SECONDS = 40  # highway-v0's "duration"; shorter episodes crashed
 
 # --- Saving ---
 # Each run writes runs/<timestamp>_<algo>_<name>/ with best_model.zip (top
@@ -126,8 +132,10 @@ def reward_group(env_config: dict) -> str:
     Reward curves only compare between runs with the same reward and decisions a
     second, so those set the group: {} is norm_crash1, and no normalizing with a
     -2 crash is raw_crash2. The observation doesn't change the reward, so it's left out.
+    highway-fast-v0 runs start with fast_, since its scores don't compare with highway-v0's.
     """
-    parts = ["norm" if env_config.get("normalize_reward", True) else "raw"]
+    parts = ["fast"] if ENV_ID == "highway-fast-v0" else []
+    parts += ["norm" if env_config.get("normalize_reward", True) else "raw"]
     parts.append(f"crash{abs(env_config.get('collision_reward', -1)):g}")
     if env_config.get("high_speed_reward", 0.4) != 0.4:
         parts.append(f"speed{env_config['high_speed_reward']:g}")

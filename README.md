@@ -1,8 +1,13 @@
-# highwayRL: driving on highway-v0
+# highwayRL: driving on highway-fast-v0
 
 Experiments with [highway-env](https://highway-env.farama.org/)'s
-[`highway-v0`](https://highway-env.farama.org/environments/highway/): drive
+[`highway-fast-v0`](https://highway-env.farama.org/environments/highway/): drive
 along a busy multi-lane road, going fast and avoiding crashes.
+
+Runs from 2026-12-10 on use `highway-fast-v0` with 40 s episodes: 3 lanes, 20 cars
+and 5 physics frames a second, so it simulates about 10 times faster. Earlier runs
+used `highway-v0` (4 lanes, 50 cars, 15 frames a second), and their scores don't
+compare with the new ones. `evaluate.py` scores each run on the env its `run.txt` names.
 
 ## The task
 
