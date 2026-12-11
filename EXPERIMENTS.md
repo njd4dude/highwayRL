@@ -1,7 +1,13 @@
 # Experiments
 
-The goal is the farthest distance per 40 s episode on highway-v0. The maximum is
-1,200 m: 30 m/s, the top speed, for all 40 steps.
+The goal is the farthest distance per 40 s episode. The maximum is 1,200 m: 30
+m/s, the top speed, for all 40 steps.
+
+**From 2026-12-10 new runs use highway-fast-v0** (3 lanes, 20 cars, 5 physics
+frames a second, episodes kept at 40 s), which trains about 9 times faster. Its
+scores don't compare with highway-v0's: its traffic is much lighter (see the
+highway-fast-v0 findings). Best model, Starting recipe and the highway-v0 tables
+below are all highway-v0; the fast-env runs have their own table under Ranking.
 
 This file is the summary: what we've learned, what's still open, and every run
 ranked. The full entry for each run (hypothesis, change, result, conclusion) is
@@ -155,6 +161,26 @@ scoring noise; "one run" means a single run each, so it could be luck.
 - **The simulator is about 95% of training time** (see below), so fewer network
   updates barely help. highway-fast-v0 trains about 7 times faster, but it's an
   easier task, so its results don't compare.
+- **Fewer cars is the biggest speedup, then fewer physics frames** (see Which
+  changes make highway-fast-v0 fast). 12 envs is close to the best on this
+  8-core machine: 16 is 8 to 15% faster, 20 is slower.
+
+**highway-fast-v0**
+
+- **Training through a dip paid off (one chain).** From scratch on the starting
+  recipe's reward and 2.5e-4: 36% crashes at 80k, 28% at 130k, 23% at 180k, a
+  dip to 37% at 230k as it drove faster, then 16% and 1,040 m at 340k. 48-episode
+  scores missed the dip (27%), so rank on 200-episode scores here too.
+- **The physics frame rate doesn't matter (one model).** The 340k model, trained
+  at 5 frames a second, scored 16% and 1,040 m at 5 and 18% and 1,051 m at 15 on
+  the same 200 layouts. The agent decides once a second either way, and NPCs
+  only consider lane changes once a second too.
+- **The lighter traffic does (one model).** The same model on 4 lanes and 50
+  cars crashed 44% (882 m) at 5 frames a second and 47% (856 m) at 15, against
+  16% on its own road. So fast-env scores show which settings help in light
+  traffic, not how a model would do on highway-v0. Its observation's y scale
+  was fixed to the 3-lane ±12 m for this; with highway-env's default 4-lane
+  scale it crashed 52%.
 
 ## Next experiments, ranked
 
@@ -209,6 +235,23 @@ compare most fairly. All trained with no normalizing, -2 crash, learning rate
 | `20261108_190824_dqn_320k-penalty2-lr25-buffer50k-resumed` | 50k | 1066 m | 20% | 29.7 m/s | 16.43 / 20 |
 | `20261109_111445_dqn_320k-penalty2-lr25-buffer15k-seed2-resumed` | 15k | 1053 m | 20% | 29.7 m/s | 16.21 / 20 |
 | `20261210_143039_dqn_320k-penalty2-lr25-hard30-seed1-resumed` (30% of episodes from hard layouts) | 15k | 1077 m | 18% | 29.5 m/s | 16.42 / 20 |
+
+### highway-fast-v0, fixed layouts
+
+The same 200 fixed layouts (seeds 0 to 199), on highway-fast-v0 with 40 s
+episodes. One chain from scratch, DQN, no normalizing, -2 crash, learning rate
+2.5e-4, 15k buffer, seed 1, in
+`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/`. `best_model.zip` unless noted.
+
+| Run | Distance | Crash rate | Mean speed | Own reward |
+|---|---|---|---|---|
+| `20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed` | 1040 m | 16% | 28.9 m/s | 15.02 / 20 |
+| same, `model.zip` | 1043 m | 20% | 28.9 m/s | 15.00 / 20 |
+| `20261210_172107_dqn_180k-fast-penalty2-lr25-seed1-resumed` | 1002 m | 23% | 28.2 m/s | 13.76 / 20 |
+| `20261210_171601_dqn_130k-fast-penalty2-lr25-seed1-resumed` | 968 m | 28% | 28.4 m/s | 13.29 / 20 |
+| `20261210_172956_dqn_230k-fast-penalty2-lr25-seed1-resumed` | 959 m | 37% | 29.1 m/s | 13.42 / 20 |
+| same, `model.zip` | 950 m | 40% | 29.2 m/s | 13.37 / 20 |
+| `20261210_165801_dqn_80k-fast-penalty2-lr25-seed1` | 864 m | 36% | 27.0 m/s | 10.42 / 20 |
 
 ### All runs, random traffic
 
@@ -393,3 +436,20 @@ Fewer than 12 envs is slower overall. In training, TensorBoard's `time/fps`
 on highway-v0 runs about 30 to 33, all envs together, since it also counts
 network updates, mid-training evals and checkpoints.
 
+### Which changes make highway-fast-v0 fast
+
+Measured on 2026-12-10 with 12 envs, simulation only, random actions, half a
+minute each. Each row changes highway-v0's config, except the last two.
+
+| Env | Steps a second | Against highway-v0 |
+|---|---|---|
+| highway-v0 | 45 | 1x |
+| highway-v0, 5 physics frames a second | 108 | 2.4x |
+| highway-v0, 3 lanes and 20 cars | 178 | 3.9x |
+| highway-v0, all four of fast's config changes | 363 | 8.1x |
+| highway-fast-v0 (also skips crash checks between NPCs) | 416 | 9.2x |
+| highway-fast-v0 at 15 physics frames a second | 197 | 4.4x |
+
+Fewer cars helps most, since every car checks the cars around it each frame.
+fast's config changes are 5 physics frames a second, 3 lanes, 20 cars and a
+starting spacing of 1.5 instead of 2; the crash-check skip is code, not config.
