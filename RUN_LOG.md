@@ -3,7 +3,9 @@
 Every training run, oldest first, with its hypothesis, change, result and
 conclusion. `train.py` appends each new run here; write its conclusion once
 you've looked at the results. The summary, findings and ranking are in
-[EXPERIMENTS.md](EXPERIMENTS.md).
+[EXPERIMENTS.md](EXPERIMENTS.md) for highway-fast-v0, the env since 2026-12-10,
+and in [EXPERIMENTS_highway_v0.md](EXPERIMENTS_highway_v0.md) for the runs
+before it.
 
 Each run's folder under `runs/` has its videos, models and eval scores. Runs
 are grouped by the reward they trained with, such as `runs/raw_crash2/`, and
@@ -149,42 +151,42 @@ reconstructed afterwards from commits and notes, not written before training.
 - **Hypothesis:** Baseline for the seed comparison: normalized, -1 crash, 20k steps
 - **Change:** Seed 1 of 3, on the -1 crash reward
 - **Result:** mean_reward=25.40 +/- 8.96, mean_steps=32.7/40, crash_rate=30%, mean_speed=22.6m/s, mean_distance=739m (200 episodes)
-- **Conclusion:** See the seed comparison in EXPERIMENTS.md.
+- **Conclusion:** See the seed comparison in EXPERIMENTS_highway_v0.md.
 
 ### 20261105_144614_dqn_20k-norm1-seed2
 
 - **Hypothesis:** Baseline for the seed comparison: normalized, -1 crash, 20k steps
 - **Change:** Seed 2 of 3, on the -1 crash reward
 - **Result:** mean_reward=28.22 +/- 5.39, mean_steps=38.2/40, crash_rate=6%, mean_speed=21.4m/s, mean_distance=818m (200 episodes)
-- **Conclusion:** See the seed comparison in EXPERIMENTS.md.
+- **Conclusion:** See the seed comparison in EXPERIMENTS_highway_v0.md.
 
 ### 20261105_150125_dqn_20k-norm1-seed3
 
 - **Hypothesis:** Baseline for the seed comparison: normalized, -1 crash, 20k steps
 - **Change:** Seed 3 of 3, on the -1 crash reward
 - **Result:** mean_reward=26.65 +/- 8.05, mean_steps=35.2/40, crash_rate=18%, mean_speed=21.9m/s, mean_distance=770m (200 episodes)
-- **Conclusion:** See the seed comparison in EXPERIMENTS.md.
+- **Conclusion:** See the seed comparison in EXPERIMENTS_highway_v0.md.
 
 ### 20261105_151550_dqn_20k-norm2-seed1
 
 - **Hypothesis:** Normalized, -2 crash, drives more safely than -1 across seeds
 - **Change:** Seed 1 of 3, collision_reward -1 to -2, keeping normalizing
 - **Result:** mean_reward=25.82 +/- 10.64, mean_steps=30.5/40, crash_rate=43%, mean_speed=22.2m/s, mean_distance=678m (200 episodes)
-- **Conclusion:** See the seed comparison in EXPERIMENTS.md.
+- **Conclusion:** See the seed comparison in EXPERIMENTS_highway_v0.md.
 
 ### 20261105_153008_dqn_20k-norm2-seed2
 
 - **Hypothesis:** Normalized, -2 crash, drives more safely than -1 across seeds
 - **Change:** Seed 2 of 3, collision_reward -1 to -2, keeping normalizing
 - **Result:** mean_reward=32.78 +/- 3.20, mean_steps=39.5/40, crash_rate=2%, mean_speed=21.1m/s, mean_distance=832m (200 episodes)
-- **Conclusion:** See the seed comparison in EXPERIMENTS.md.
+- **Conclusion:** See the seed comparison in EXPERIMENTS_highway_v0.md.
 
 ### 20261105_154440_dqn_20k-norm2-seed3
 
 - **Hypothesis:** Normalized, -2 crash, drives more safely than -1 across seeds
 - **Change:** Seed 3 of 3, collision_reward -1 to -2, keeping normalizing
 - **Result:** mean_reward=32.78 +/- 2.78, mean_steps=39.6/40, crash_rate=2%, mean_speed=20.2m/s, mean_distance=800m (200 episodes)
-- **Conclusion:** See the seed comparison in EXPERIMENTS.md.
+- **Conclusion:** See the seed comparison in EXPERIMENTS_highway_v0.md.
 
 ### raw_crash2/penalty2_chain/20261105_160009_dqn_80k-penalty2-resumed
 
@@ -360,42 +362,42 @@ reconstructed afterwards from commits and notes, not written before training.
 - **Hypothesis:** Normalizing on or off, with a -2 crash, at 40k steps over seeds 1 to 3: this is the normalized side
 - **Change:** Seed 1 of 3, normalized reward with collision_reward -2, 40k steps
 - **Result:** mean_reward=32.89 +/- 4.50, mean_steps=38.9/40, crash_rate=6%, mean_speed=21.9m/s, mean_distance=849m (200 episodes)
-- **Conclusion:** See the 40k normalizing comparison in EXPERIMENTS.md.
+- **Conclusion:** See the 40k normalizing comparison in EXPERIMENTS_highway_v0.md.
 
 ### raw_crash2/off2_seeds_chain/20261108_122129_dqn_40k-off2-seed1
 
 - **Hypothesis:** Normalizing on or off, with a -2 crash, at 40k steps over seeds 1 to 3: this is the not normalized side
 - **Change:** Seed 1 of 3, normalize_reward off with collision_reward -2, 40k steps
 - **Result:** mean_reward=13.99 +/- 5.64, mean_steps=33.2/40, crash_rate=44%, mean_speed=29.5m/s, mean_distance=979m (200 episodes)
-- **Conclusion:** See the 40k normalizing comparison in EXPERIMENTS.md.
+- **Conclusion:** See the 40k normalizing comparison in EXPERIMENTS_highway_v0.md.
 
 ### norm_crash2/norm2_seeds_chain/20261108_124242_dqn_40k-norm2-seed2
 
 - **Hypothesis:** Normalizing on or off, with a -2 crash, at 40k steps over seeds 1 to 3: this is the normalized side
 - **Change:** Seed 2 of 3, normalized reward with collision_reward -2, 40k steps
 - **Result:** mean_reward=31.23 +/- 9.42, mean_steps=35.4/40, crash_rate=20%, mean_speed=23.5m/s, mean_distance=832m (200 episodes)
-- **Conclusion:** See the 40k normalizing comparison in EXPERIMENTS.md.
+- **Conclusion:** See the 40k normalizing comparison in EXPERIMENTS_highway_v0.md.
 
 ### raw_crash2/off2_seeds_chain/20261108_130435_dqn_40k-off2-seed2
 
 - **Hypothesis:** Normalizing on or off, with a -2 crash, at 40k steps over seeds 1 to 3: this is the not normalized side
 - **Change:** Seed 2 of 3, normalize_reward off with collision_reward -2, 40k steps
 - **Result:** mean_reward=11.93 +/- 6.10, mean_steps=30.2/40, crash_rate=52%, mean_speed=28.9m/s, mean_distance=873m (200 episodes)
-- **Conclusion:** See the 40k normalizing comparison in EXPERIMENTS.md.
+- **Conclusion:** See the 40k normalizing comparison in EXPERIMENTS_highway_v0.md.
 
 ### norm_crash2/norm2_seeds_chain/20261108_132555_dqn_40k-norm2-seed3
 
 - **Hypothesis:** Normalizing on or off, with a -2 crash, at 40k steps over seeds 1 to 3: this is the normalized side
 - **Change:** Seed 3 of 3, normalized reward with collision_reward -2, 40k steps
 - **Result:** mean_reward=32.39 +/- 6.63, mean_steps=37.9/40, crash_rate=8%, mean_speed=22.2m/s, mean_distance=840m (200 episodes)
-- **Conclusion:** See the 40k normalizing comparison in EXPERIMENTS.md.
+- **Conclusion:** See the 40k normalizing comparison in EXPERIMENTS_highway_v0.md.
 
 ### raw_crash2/off2_seeds_chain/20261108_134724_dqn_40k-off2-seed3
 
 - **Hypothesis:** Normalizing on or off, with a -2 crash, at 40k steps over seeds 1 to 3: this is the not normalized side
 - **Change:** Seed 3 of 3, normalize_reward off with collision_reward -2, 40k steps
 - **Result:** mean_reward=13.63 +/- 6.05, mean_steps=32.8/40, crash_rate=39%, mean_speed=29.3m/s, mean_distance=964m (200 episodes)
-- **Conclusion:** See the 40k normalizing comparison in EXPERIMENTS.md.
+- **Conclusion:** See the 40k normalizing comparison in EXPERIMENTS_highway_v0.md.
 
 ### raw_crash2/penalty2_chain/20261108_142659_dqn_320k-penalty2-lr25-resumed
 
@@ -409,63 +411,63 @@ reconstructed afterwards from commits and notes, not written before training.
 - **Hypothesis:** With more training, normalized runs speed up from about 22 m/s and close the gap to not normalizing's 939 m mean at 40k
 - **Change:** 40,000 more steps on 40k-norm2-seed1's model.zip with its saved replay buffer, same normalized -2 crash reward, learning rate and seed (resumed from runs/norm_crash2/norm2_seeds_chain/20261108_115946_dqn_40k-norm2-seed1/model.zip)
 - **Result:** mean_reward=33.53 +/- 7.16, mean_steps=37.4/40, crash_rate=13%, mean_speed=24.2m/s, mean_distance=904m (200 episodes)
-- **Conclusion:** See the 80k normalizing comparison in EXPERIMENTS.md.
+- **Conclusion:** See the 80k normalizing comparison in EXPERIMENTS_highway_v0.md.
 
 ### raw_crash2/off2_seeds_chain/20261108_154243_dqn_80k-off2-seed1-resumed
 
 - **Hypothesis:** With more training, not normalized runs cut their 45% mean crash rate at 40k while keeping full speed
 - **Change:** 40,000 more steps on 40k-off2-seed1's model.zip with its saved replay buffer, same not normalized -2 crash reward, learning rate and seed (resumed from runs/raw_crash2/off2_seeds_chain/20261108_122129_dqn_40k-off2-seed1/model.zip)
 - **Result:** mean_reward=15.40 +/- 5.07, mean_steps=35.1/40, crash_rate=32%, mean_speed=29.6m/s, mean_distance=1041m (200 episodes)
-- **Conclusion:** See the 80k normalizing comparison in EXPERIMENTS.md.
+- **Conclusion:** See the 80k normalizing comparison in EXPERIMENTS_highway_v0.md.
 
 ### norm_crash2/norm2_seeds_chain/20261108_160553_dqn_80k-norm2-seed2-resumed
 
 - **Hypothesis:** With more training, normalized runs speed up from about 22 m/s and close the gap to not normalizing's 939 m mean at 40k
 - **Change:** 40,000 more steps on 40k-norm2-seed2's model.zip with its saved replay buffer, same normalized -2 crash reward, learning rate and seed (resumed from runs/norm_crash2/norm2_seeds_chain/20261108_124242_dqn_40k-norm2-seed2/model.zip)
 - **Result:** mean_reward=31.87 +/- 9.29, mean_steps=35.2/40, crash_rate=22%, mean_speed=25.3m/s, mean_distance=889m (200 episodes)
-- **Conclusion:** See the 80k normalizing comparison in EXPERIMENTS.md.
+- **Conclusion:** See the 80k normalizing comparison in EXPERIMENTS_highway_v0.md.
 
 ### raw_crash2/off2_seeds_chain/20261108_162851_dqn_80k-off2-seed2-resumed
 
 - **Hypothesis:** With more training, not normalized runs cut their 45% mean crash rate at 40k while keeping full speed
 - **Change:** 40,000 more steps on 40k-off2-seed2's model.zip with its saved replay buffer, same not normalized -2 crash reward, learning rate and seed (resumed from runs/raw_crash2/off2_seeds_chain/20261108_130435_dqn_40k-off2-seed2/model.zip)
 - **Result:** mean_reward=14.84 +/- 5.94, mean_steps=34.0/40, crash_rate=34%, mean_speed=29.6m/s, mean_distance=1006m (200 episodes)
-- **Conclusion:** See the 80k normalizing comparison in EXPERIMENTS.md.
+- **Conclusion:** See the 80k normalizing comparison in EXPERIMENTS_highway_v0.md.
 
 ### norm_crash2/norm2_seeds_chain/20261108_165537_dqn_80k-norm2-seed3-resumed
 
 - **Hypothesis:** With more training, normalized runs speed up from about 22 m/s and close the gap to not normalizing's 939 m mean at 40k
 - **Change:** 40,000 more steps on 40k-norm2-seed3's model.zip with its saved replay buffer, same normalized -2 crash reward, learning rate and seed (resumed from runs/norm_crash2/norm2_seeds_chain/20261108_132555_dqn_40k-norm2-seed3/model.zip)
 - **Result:** mean_reward=26.46 +/- 11.87, mean_steps=28.2/40, crash_rate=58%, mean_speed=27.9m/s, mean_distance=789m (200 episodes)
-- **Conclusion:** See the 80k normalizing comparison in EXPERIMENTS.md.
+- **Conclusion:** See the 80k normalizing comparison in EXPERIMENTS_highway_v0.md.
 
 ### raw_crash2/off2_seeds_chain/20261108_171729_dqn_80k-off2-seed3-resumed
 
 - **Hypothesis:** With more training, not normalized runs cut their 45% mean crash rate at 40k while keeping full speed
 - **Change:** 40,000 more steps on 40k-off2-seed3's model.zip with its saved replay buffer, same not normalized -2 crash reward, learning rate and seed (resumed from runs/raw_crash2/off2_seeds_chain/20261108_134724_dqn_40k-off2-seed3/model.zip)
 - **Result:** mean_reward=14.37 +/- 6.00, mean_steps=33.6/40, crash_rate=36%, mean_speed=29.6m/s, mean_distance=995m (200 episodes)
-- **Conclusion:** See the 80k normalizing comparison in EXPERIMENTS.md.
+- **Conclusion:** See the 80k normalizing comparison in EXPERIMENTS_highway_v0.md.
 
 ### norm_crash3_speed2/20261108_175722_dqn_40k-norm-speed2-crash3-seed1
 
 - **Hypothesis:** Normalized with a 2 full-speed reward and -3 crash balances speed against crashes better than either normalized -2 (840 m mean at 40k, too slow) or speed 2 with -2 (too reckless), beating not normalized -2's 939 m mean
 - **Change:** Seed 1 of 3, normalized reward with high_speed_reward 2 and collision_reward -3, 40k steps
 - **Result:** mean_reward=29.22 +/- 10.85, mean_steps=31.9/40, crash_rate=42%, mean_speed=28.2m/s, mean_distance=902m (200 episodes)
-- **Conclusion:** See the speed 2, -3 crash comparison in EXPERIMENTS.md.
+- **Conclusion:** See the speed 2, -3 crash comparison in EXPERIMENTS_highway_v0.md.
 
 ### norm_crash3_speed2/20261108_181823_dqn_40k-norm-speed2-crash3-seed2
 
 - **Hypothesis:** Normalized with a 2 full-speed reward and -3 crash balances speed against crashes better than either normalized -2 (840 m mean at 40k, too slow) or speed 2 with -2 (too reckless), beating not normalized -2's 939 m mean
 - **Change:** Seed 2 of 3, normalized reward with high_speed_reward 2 and collision_reward -3, 40k steps
 - **Result:** mean_reward=25.54 +/- 12.63, mean_steps=27.2/40, crash_rate=63%, mean_speed=29.1m/s, mean_distance=789m (200 episodes)
-- **Conclusion:** See the speed 2, -3 crash comparison in EXPERIMENTS.md.
+- **Conclusion:** See the speed 2, -3 crash comparison in EXPERIMENTS_highway_v0.md.
 
 ### norm_crash3_speed2/20261108_183901_dqn_40k-norm-speed2-crash3-seed3
 
 - **Hypothesis:** Normalized with a 2 full-speed reward and -3 crash balances speed against crashes better than either normalized -2 (840 m mean at 40k, too slow) or speed 2 with -2 (too reckless), beating not normalized -2's 939 m mean
 - **Change:** Seed 3 of 3, normalized reward with high_speed_reward 2 and collision_reward -3, 40k steps
 - **Result:** mean_reward=25.97 +/- 11.86, mean_steps=27.6/40, crash_rate=64%, mean_speed=29.0m/s, mean_distance=801m (200 episodes)
-- **Conclusion:** See the speed 2, -3 crash comparison in EXPERIMENTS.md.
+- **Conclusion:** See the speed 2, -3 crash comparison in EXPERIMENTS_highway_v0.md.
 
 ### raw_crash2/penalty2_chain/20261108_190824_dqn_320k-penalty2-lr25-buffer50k-resumed
 
@@ -507,7 +509,7 @@ reconstructed afterwards from commits and notes, not written before training.
 - **Hypothesis:** Repeat of 320k-penalty2-lr25-resumed (15k buffer, 24%) on seed 1, to check whether the 50k buffer's 14% was a real gain
 - **Change:** 80,000 more steps on 240k-penalty2-lr25's model.zip with its saved 15k replay buffer, learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 1 (resumed from runs/raw_crash2/penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed/model.zip)
 - **Result:** mean_reward=16.54 +/- 5.01, mean_steps=36.4/40, crash_rate=21%, mean_speed=29.7m/s, mean_distance=1080m (48 episodes). On the 200 fixed layouts (2026-12-10): crash_rate=20%, mean_speed=29.6m/s, mean_distance=1070m
-- **Conclusion:** Level with the other 15k run (20% on seed 2) and the original 50k run (20%) on the fixed layouts, and no better than its 240k start (18%). See the buffer finding in EXPERIMENTS.md.
+- **Conclusion:** Level with the other 15k run (20% on seed 2) and the original 50k run (20%) on the fixed layouts, and no better than its 240k start (18%). See the buffer finding in EXPERIMENTS_highway_v0.md.
 
 ### raw_crash2/penalty2_chain/20261109_102942_dqn_320k-penalty2-lr25-buffer50k-seed1-resumed
 
@@ -521,7 +523,7 @@ reconstructed afterwards from commits and notes, not written before training.
 - **Hypothesis:** Repeat of 320k-penalty2-lr25-resumed (15k buffer, 24%) on seed 2, to check whether the 50k buffer's 14% was a real gain
 - **Change:** 80,000 more steps on 240k-penalty2-lr25's model.zip with its saved 15k replay buffer, learning_rate 2.5e-4, no-normalizing -2 crash reward, seed 2 (resumed from runs/raw_crash2/penalty2_chain/20261107_161057_dqn_240k-penalty2-lr25-resumed/model.zip)
 - **Result:** mean_reward=15.42 +/- 6.22, mean_steps=34.2/40, crash_rate=29%, mean_speed=29.6m/s, mean_distance=1014m (48 episodes). On the 200 fixed layouts (2026-12-10): crash_rate=20%, mean_speed=29.7m/s, mean_distance=1053m
-- **Conclusion:** Same 20% as the seed 1 15k run on the fixed layouts, so the two 15k repeats agree. See the buffer finding in EXPERIMENTS.md.
+- **Conclusion:** Same 20% as the seed 1 15k run on the fixed layouts, so the two 15k repeats agree. See the buffer finding in EXPERIMENTS_highway_v0.md.
 
 ### raw_crash2/penalty2_chain/20261109_120015_dqn_320k-penalty2-lr25-buffer50k-seed2-resumed
 

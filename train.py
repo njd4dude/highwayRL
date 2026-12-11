@@ -153,7 +153,7 @@ def _write_run_log(
 
 def move_in_logs(old: str, new: str) -> None:
     """Point the logs' paths and names for a run folder at its new place under runs/."""
-    for log_file in (config.RUN_LOG_FILE, config.EXPERIMENTS_SUMMARY_FILE):
+    for log_file in (config.RUN_LOG_FILE, config.EXPERIMENTS_SUMMARY_FILE, config.EXPERIMENTS_ARCHIVE_FILE):
         path = Path(log_file)
         if not path.is_file():
             continue

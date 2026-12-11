@@ -89,6 +89,7 @@ itself. Crash rate, speed and distance curves compare across every group.
 |-------------------|----------------------------------------------------------|
 | `config.py`       | All settings: env id, DQN and PPO hyperparameters, eval and video |
 | `EXPERIMENTS.md`  | Best model, findings, open questions and the ranking     |
+| `EXPERIMENTS_highway_v0.md` | The same for the highway-v0 runs before 2026-12-10, frozen |
 | `RUN_LOG.md`      | Hypothesis, change, result and conclusion of every run   |
 | `train.py`        | Trains DQN or PPO, keeping the best-scoring model under `runs/` |
 | `evaluate.py`     | Scores a run: reward, steps survived, crash rate         |
