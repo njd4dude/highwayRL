@@ -68,6 +68,11 @@ scoring noise; "one run" means a single run each, so it could be luck.
   dip to 37% at 230k as it drove faster, then 16% and 1,040 m at 340k.
 - **Training on to 500k didn't improve on 340k (one chain).** model.zip scored
   16% and 1,065 m, level with 340k; best_model.zip fell to 28% and 993 m.
+- **Training from pre-crash starts helped (one run).** Resuming 500k for 80k
+  steps with 30% of episodes starting 5 decisions before its own crashes:
+  best_model.zip scored 12% and 1,080 m, the best yet, and crashed from 38% of
+  37 held-out pre-crash starts (was 100%). The final model.zip fitted the
+  training starts (32% trained-on, 70% held-out) and scored 24% and 998 m.
 - **The physics frame rate doesn't matter (one model).** The 340k model, trained
   at 5 frames a second, scored 16% and 1,040 m at 5 and 18% and 1,051 m at 15 on
   the same 200 layouts. The agent decides once a second either way, and NPCs
@@ -130,10 +135,12 @@ noted. Sorted by distance.
 
 | Run | Distance | Crash rate | Mean speed | Own reward |
 |---|---|---|---|---|
+| `20261211_155100_dqn_580k-fast-penalty2-lr25-precrash30-seed1` (30% from pre-crash starts) | 1080 m | 12% | 28.6 m/s | 14.90 / 20 |
 | `20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed`, `model.zip` | 1065 m | 16% | 28.8 m/s | 15.23 / 20 |
 | `20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed`, `model.zip` | 1043 m | 20% | 28.9 m/s | 15.00 / 20 |
 | `20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed` | 1040 m | 16% | 28.9 m/s | 15.02 / 20 |
 | `20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed` | 993 m | 28% | 28.9 m/s | 14.00 / 20 |
+| `20261211_155100_dqn_580k-fast-penalty2-lr25-precrash30-seed1`, `model.zip` | 998 m | 24% | 28.6 m/s | 13.26 / 20 |
 | `20261210_172107_dqn_180k-fast-penalty2-lr25-seed1-resumed` | 1002 m | 23% | 28.2 m/s | 13.76 / 20 |
 | `20261210_171601_dqn_130k-fast-penalty2-lr25-seed1-resumed` | 968 m | 28% | 28.4 m/s | 13.29 / 20 |
 | `20261210_172956_dqn_230k-fast-penalty2-lr25-seed1-resumed` | 959 m | 37% | 29.1 m/s | 13.42 / 20 |
