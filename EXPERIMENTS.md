@@ -139,9 +139,9 @@ noted. Sorted by distance.
 | `20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed`, `model.zip` | 1065 m | 16% | 28.8 m/s | 15.23 / 20 |
 | `20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed`, `model.zip` | 1043 m | 20% | 28.9 m/s | 15.00 / 20 |
 | `20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed` | 1040 m | 16% | 28.9 m/s | 15.02 / 20 |
-| `20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed` | 993 m | 28% | 28.9 m/s | 14.00 / 20 |
-| `20261211_155100_dqn_580k-fast-penalty2-lr25-precrash30-seed1`, `model.zip` | 998 m | 24% | 28.6 m/s | 13.26 / 20 |
 | `20261210_172107_dqn_180k-fast-penalty2-lr25-seed1-resumed` | 1002 m | 23% | 28.2 m/s | 13.76 / 20 |
+| `20261211_155100_dqn_580k-fast-penalty2-lr25-precrash30-seed1`, `model.zip` | 998 m | 24% | 28.6 m/s | 13.26 / 20 |
+| `20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed` | 993 m | 28% | 28.9 m/s | 14.00 / 20 |
 | `20261210_171601_dqn_130k-fast-penalty2-lr25-seed1-resumed` | 968 m | 28% | 28.4 m/s | 13.29 / 20 |
 | `20261210_172956_dqn_230k-fast-penalty2-lr25-seed1-resumed` | 959 m | 37% | 29.1 m/s | 13.42 / 20 |
 | `20261210_172956_dqn_230k-fast-penalty2-lr25-seed1-resumed`, `model.zip` | 950 m | 40% | 29.2 m/s | 13.37 / 20 |
