@@ -376,7 +376,7 @@ if __name__ == "__main__":
         if chosen:
             from record_video import record_precrash
 
-            record_precrash(model, [episode["start"] for episode in chosen], run_dir / f"precrash_{args.split}")
+            record_precrash(model, [episode["start"] for episode in chosen], run_dir / "precrash" / args.split)
         raise SystemExit
     results = score(model, args.episodes, args.seed)
     result = describe(results)
