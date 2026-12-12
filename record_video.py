@@ -327,7 +327,8 @@ def record_precrash(model, starts: list[dict], folder: Path) -> None:
 
     Each video begins PRECRASH_CONTEXT decisions before the start point. Until the
     start point the recorded actions are replayed, labelled "lead-up"; from there the
-    model drives, labelled as the start of training. With the model that made the
+    model drives, labelled as taking over. A crash within PRECRASH_LEAD decisions of
+    the start has no lead-up, which its label says. With the model that made the
     crashes, each video ends in the same crash, which is checked.
     """
     env = gym.make(config.ENV_ID, render_mode="rgb_array", config=config.ENV_CONFIG)
@@ -341,10 +342,14 @@ def record_precrash(model, starts: list[dict], folder: Path) -> None:
         _reward, steps, crashed = play_episode(env, ReplayThenModel(model, start), collector)
         first = max(start["start_step"] - config.PRECRASH_CONTEXT, 0) * per_decision
         handover = start["start_step"] * per_decision
+        if start["start_step"]:
+            takeover = f"model takes over here (step {start['start_step'] + 1})"
+        else:
+            takeover = f"no lead-up: the crash was at step {start['crash_step']}, so the model drives from step 1"
         frames = [
             _label(frame, "lead-up (replayed)", (255, 210, 90))
             if i < handover
-            else _label(frame, f"training starts here: model drives from step {start['start_step'] + 1}", (120, 255, 140))
+            else _label(frame, takeover, (120, 255, 140))
             for i, frame in enumerate(collector.frames)
             if i >= first
         ]

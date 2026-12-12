@@ -94,6 +94,7 @@ itself. Crash rate, speed and distance curves compare across every group.
 | `train.py`        | Trains DQN or PPO, keeping the best-scoring model under `runs/` |
 | `evaluate.py`     | Scores a run: reward, steps survived, crash rate         |
 | `record_video.py` | Draws the videos for `--record`, and `--watch` shows a run live |
+| `compare_videos.py` | Plays two models' pre-crash videos side by side, per start and all in one |
 | `try_env.py`      | Plays random actions, to check the install               |
 
 ## Notes
