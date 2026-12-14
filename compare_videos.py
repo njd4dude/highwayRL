@@ -4,7 +4,7 @@ Matches videos in two folders by layout and start step (the first part of a
 pre-crash video's name), plays each pair side by side, and holds the shorter
 one's last frame until the longer ends. Saves one
 video per start and one with them all, back to back:
-    python compare_videos.py runs/<old>/precrash/heldout runs/<new>/precrash/heldout \
+    python compare_videos.py runs/<old>/precrash/heldout runs/<new>/tested_on_<old>/heldout \
         --labels "500k" "580k best" --out runs/<new>/compare_heldout
 """
 
