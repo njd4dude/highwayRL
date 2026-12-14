@@ -16,11 +16,16 @@ in [RUN_LOG.md](RUN_LOG.md), where `train.py` adds new runs.
 
 ## Best model
 
-`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed`:
-1,040 m, 16% crashes, 28.9 m/s on the 200 fixed layouts, with `best_model.zip`
-(its `model.zip`: 1,043 m, 20%). DQN, no normalizing, -2 crash, gamma 0.8,
-learning rate 2.5e-4, 15k buffer, 340k steps in a chain of resumes from
-scratch. It's one chain on one seed.
+`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261211_183530_dqn_740k-fast-penalty2-lr25-precrash30-eps10-seed1-resumed`:
+1,085 m, 9% crashes, 28.5 m/s on the 200 fixed layouts, with `best_model.zip`
+(its `model.zip`: 1,052 m, 16%). It's the 340k chain trained on to 500k, then
+to 740k with 30% of episodes from pre-crash starts and 10% exploration.
+
+It leads on distance only by luck of the checkpoint: the top four runs are
+within 7 m and 4 points of crashes, and distance has stayed near the 500k
+model's 1,065 m. What pre-crash starts with 10 to 20% exploration did reliably
+is cut crashes, from about 17% to 11 to 12% across checkpoints. One seed each;
+see [PRECRASH_STARTS.md](PRECRASH_STARTS.md).
 
 ## Starting recipe
 
@@ -35,11 +40,18 @@ from highway-v0 and haven't been retested here.
 | Learning rate | 2.5e-4 throughout | One chain here; highway-v0's best used 5e-4 to 160k, then 2.5e-4 |
 | Replay buffer | 15k | Untested here; 50k was slightly ahead on highway-v0, within noise |
 | Decisions a second | 1 | From highway-v0: 2 was no better (one run) |
-| Training | About 340k steps, resuming from `model.zip` with its replay buffer | One chain; it dipped at 230k before improving |
+| Training | About 500k steps, resuming from `model.zip` with its replay buffer | One chain; it dipped at 230k, then levelled off from 340k |
+| Then pre-crash starts | 30% of episodes from 5 decisions before the model's own crashes, for 80k steps | One seed; cut crashes but not distance, levelled off by 580k |
+| Exploration with pre-crash starts | 10 to 20% | One seed each; about 11 to 12% crashes against 17% at 5% |
 | Scoring | `best_model.zip` over 200 episodes on the fixed layouts | As on highway-v0 |
 
 To start from the best point rather than from scratch, resume
-`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed/model.zip`.
+`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261211_165157_dqn_580k-fast-penalty2-lr25-precrash30-eps20-seed1/model.zip`
+(8% crashes, 1,082 m, with its replay buffer). The best model's own `model.zip`
+scored worse (16%, 1,052 m), and `best_model.zip` has no replay buffer saved
+with it. To try something else from before pre-crash training, resume the
+500k `model.zip` (16%, 1,065 m) in `20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed`,
+whose folder also holds `precrash.json`.
 
 ## Reading scores
 
@@ -114,18 +126,26 @@ Ranked by what each could gain for its cost. Training runs at about 250 steps a
 second, so 80k steps take about 5 minutes, and a 200-episode score about a
 minute.
 
-1. **Check the chain isn't luck (about 25 minutes a seed).** Rebuild it from
-   scratch to 340k on 2 more seeds, scoring each 200 episodes at 180k, 230k and
-   340k. It shows whether about 16% is repeatable and whether the 230k dip is
-   typical. Cheap now, and the base for everything below.
-2. **Watch how the 340k model crashes (no training).** Its videos are in its
-   `videos/` folder. Whether crashes come from its own lane changes, cars cutting
-   in, or closing too fast on a slower car decides what to try in 3.
-3. **highway-v0's learning rate schedule (about 25 minutes a seed).** 5e-4 to
-   160k, then 2.5e-4, as highway-v0's best chain used, against 1 as the control.
-4. **A reward that pays for distance.** No right lane reward and a speed reward
-   from 0 to 30 m/s, so each step's reward matches the metres covered.
-5. **Heavier traffic at 5 physics frames a second.** 4 lanes and 50 cars, about
+1. **Check pre-crash starts with more exploration isn't luck (about 8 minutes
+   a seed).** Repeat the 580k runs at 5% and 20% exploration from the same 500k
+   model on seeds 2 and 3, scoring each on the 200 layouts at 540k, 580k and
+   620k. It shows whether the drop from about 17% to 11% crashes holds. A
+   fuller check rebuilds the whole chain to 500k on new seeds, about 35 minutes
+   each plus building their pre-crash starts.
+2. **A reward that pays for distance.** No right lane reward and a speed reward
+   from 0 to 30 m/s, so each step's reward matches the metres covered. Fewer
+   crashes alone haven't added distance: the model trades some speed for
+   safety, which this reward would price directly.
+3. **Explore more only near crashes.** 20% for the first 5 decisions after a
+   pre-crash start takes over, 5% everywhere else. Needs a small DQN subclass
+   that sets exploration per env. Shows whether the gain in 1 comes from
+   exploring near crashes or everywhere.
+4. **Randomise the lead.** Start 3 to 10 decisions before each crash, not
+   always 5. The early crashes (in the first 5 decisions) are the ones the
+   model still fails most: 18 of 29 it trained on.
+5. **highway-v0's learning rate schedule (about 25 minutes a seed).** 5e-4 to
+   160k, then 2.5e-4, as highway-v0's best chain used, against the 2.5e-4 chain.
+6. **Heavier traffic at 5 physics frames a second.** 4 lanes and 50 cars, about
    2.4 times faster than highway-v0 instead of 9, if results need to carry over
    to highway-v0's traffic.
 
