@@ -33,6 +33,7 @@ each replay is checked against the score.
 import argparse
 import ast
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -94,6 +95,23 @@ def split_precrash(starts: list[dict]) -> dict:
         train=[start for i, start in enumerate(starts) if i not in held],
         heldout=[start for i, start in enumerate(starts) if i in held],
     )
+
+
+def precrash_video_folder(run_dir: Path, precrash: Path) -> Path:
+    """Where videos of a model driving from a .json's pre-crash starts go.
+
+    The run's own starts (its own crashes, made with --save-precrash) go in
+    precrash/. Starts from another run go in tested_on_<that run>/, named after the
+    run that crashed, plus the file's name if it isn't precrash.json, so the two
+    kinds of pre-crash video never share a folder.
+    """
+    source = precrash.resolve().parent
+    if source == run_dir.resolve() and precrash.stem == "precrash":
+        return run_dir / "precrash"
+    label = re.sub(r"^\d{8}_\d{6}_[a-z]+_", "", source.name)
+    if precrash.stem != "precrash":
+        label += f"_{precrash.stem}"
+    return run_dir / f"tested_on_{label}"
 
 
 class HardLayouts(gym.Wrapper):
@@ -376,7 +394,7 @@ if __name__ == "__main__":
         if chosen:
             from record_video import record_precrash
 
-            record_precrash(model, [episode["start"] for episode in chosen], run_dir / "precrash" / args.split)
+            record_precrash(model, [episode["start"] for episode in chosen], precrash_video_folder(run_dir, args.precrash) / args.split)
         raise SystemExit
     results = score(model, args.episodes, args.seed)
     result = describe(results)

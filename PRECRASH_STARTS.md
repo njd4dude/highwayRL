@@ -124,6 +124,14 @@ lead-up, then each drives on its own. The side-by-side videos are in the run
 folder's `compare_heldout/` and `compare_train/`. Each folder has one video
 per start, plus `all.mp4` with every start back to back.
 
+Where the videos are, in a run's folder:
+
+| Folder | Who drives | Made by |
+|---|---|---|
+| `precrash/train`, `precrash/heldout` | The run's own model, from its own crashes: it always crashes again | `evaluate.py --save-precrash` |
+| `tested_on_<run>/train`, `/heldout` | The run's model, from the starts `<run>` made | `evaluate.py --precrash <run>/precrash.json --record all` |
+| `compare_train`, `compare_heldout` | Both side by side: the model that crashed, then the trained one | `compare_videos.py` |
+
 What `best_model.zip` did compared with the 500k model:
 
 | Outcome | Held-out (37) | Trained on (148) |
