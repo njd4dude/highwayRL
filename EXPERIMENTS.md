@@ -16,16 +16,24 @@ in [RUN_LOG.md](RUN_LOG.md), where `train.py` adds new runs.
 
 ## Best model
 
-`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261211_183530_dqn_740k-fast-penalty2-lr25-precrash30-eps10-seed1-resumed`:
+`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/precrash30-500k-eps10-crash5/20261211_183530_dqn_740k-fast-penalty2-lr25-precrash30-eps10-seed1-resumed`:
 1,085 m, 9% crashes, 28.5 m/s on the 200 fixed layouts, with `best_model.zip`
 (its `model.zip`: 1,052 m, 16%). It's the 340k chain trained on to 500k, then
-to 740k with 30% of episodes from pre-crash starts and 10% exploration.
+to 740k with 30% of episodes from pre-crash starts, 10% exploration and a -5
+crash reward.
 
 It leads on distance only by luck of the checkpoint: the top four runs are
 within 7 m and 4 points of crashes, and distance has stayed near the 500k
-model's 1,065 m. What pre-crash starts with 10 to 20% exploration did reliably
-is cut crashes, from about 17% to 11 to 12% across checkpoints. One seed each;
-see [PRECRASH_STARTS.md](PRECRASH_STARTS.md).
+model's 1,065 m. What pre-crash starts with 10 to 20% exploration and a -5
+crash reward did reliably is cut crashes, from about 17% to 11 to 12% across
+checkpoints. One seed each; see [PRECRASH_STARTS.md](PRECRASH_STARTS.md).
+
+**Correction (2026-12-14):** the pre-crash runs (580k and 740k, 5 to 20%
+exploration) trained with a -5 crash reward, not -2. Resumed runs then took
+config.py's default reward instead of their parent's; `train.py` now keeps the
+parent's. So pre-crash starts and the harsher crash reward arrived together,
+and their effects aren't separated. The runs after them (no right lane reward,
+gamma 0.9) went back to -2, so they changed two things at once.
 
 ## Starting recipe
 
@@ -35,18 +43,18 @@ from highway-v0 and haven't been retested here.
 | Setting | Value | How sure |
 |---|---|---|
 | Algorithm | DQN, two layers of 256 | From highway-v0: PPO was safer but much slower |
-| Reward | No normalizing, -2 crash, defaults otherwise (0.4 speed, 0.1 right lane) | From highway-v0, shown there over normalizing on 3 seeds |
-| Gamma | 0.8 | 0.9 was worse here with pre-crash starts (one run) and no better on highway-v0; 0.99 unstable there |
+| Reward | No normalizing, -5 crash from the pre-crash runs on (-2 to 500k), defaults otherwise (0.4 speed, 0.1 right lane) | Not normalizing from highway-v0, shown there on 3 seeds. -5 came in by accident with pre-crash starts; going back to -2 from it raised crashes (two confounded runs) |
+| Gamma | 0.8 | 0.9 was no better on highway-v0 and 0.99 unstable there. Here 0.9 looked worse, but that run also lowered the crash reward from -5 to -2 |
 | Learning rate | 2.5e-4 throughout | One chain here; highway-v0's best used 5e-4 to 160k, then 2.5e-4 |
 | Replay buffer | 15k | Untested here; 50k was slightly ahead on highway-v0, within noise |
 | Decisions a second | 1 | From highway-v0: 2 was no better (one run) |
 | Training | About 500k steps, resuming from `model.zip` with its replay buffer | One chain; it dipped at 230k, then levelled off from 340k |
-| Then pre-crash starts | 30% of episodes from 5 decisions before the model's own crashes, for 80k steps | One seed; cut crashes but not distance, levelled off by 580k |
+| Then pre-crash starts | 30% of episodes from 5 decisions before the model's own crashes, for 80k steps | One seed, with -5 crash; with it crashes fell but not distance, levelled off by 580k. Not separated from the crash reward |
 | Exploration with pre-crash starts | 10% | Chosen, not proven (2026-12-14): one seed each, 10% and 20% both about 11 to 12% crashes against 17% at 5%; 10% had the best distance. Not checked on more seeds, for time |
 | Scoring | `best_model.zip` over 200 episodes on the fixed layouts | As on highway-v0 |
 
 To start from the best point rather than from scratch, resume
-`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261211_164314_dqn_580k-fast-penalty2-lr25-precrash30-eps10-seed1/model.zip`
+`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/precrash30-500k-eps10-crash5/20261211_164314_dqn_580k-fast-penalty2-lr25-precrash30-eps10-seed1/model.zip`
 (9% crashes, 1,071 m, 10% exploration, with its replay buffer). The best model's
 own `model.zip` scored worse (16%, 1,052 m), and `best_model.zip` has no replay
 buffer saved with it. To try something else from before pre-crash training, resume the
@@ -80,27 +88,31 @@ scoring noise; "one run" means a single run each, so it could be luck.
   dip to 37% at 230k as it drove faster, then 16% and 1,040 m at 340k.
 - **Training on to 500k didn't improve on 340k (one chain).** model.zip scored
   16% and 1,065 m, level with 340k; best_model.zip fell to 28% and 993 m.
-- **Training from pre-crash starts cut crashes, but not distance (one seed).**
-  Resuming 500k with 30% of episodes starting 5 decisions before its own
-  crashes: at 580k best_model.zip crashed from 38% of 37 held-out pre-crash
+- **Training from pre-crash starts with a -5 crash reward cut crashes, but not
+  distance (one seed).** Resuming 500k with 30% of episodes starting 5
+  decisions before its own crashes, and the crash reward raised from -2 to -5
+  by mistake (see the correction under Best model): at 580k best_model.zip crashed from 38% of 37 held-out pre-crash
   starts (was 100%), and scored 12% and 1,080 m on the 200 layouts. At 5%
   exploration that didn't last: by 740k the checkpoints were back to 15 to 20%.
-- **More exploration with pre-crash starts lowered crashes (one seed each).**
+- **More exploration with pre-crash starts lowered crashes (one seed each, all
+  at -5 crash, so this comparison is fair).**
   Checkpoints from 540k to 740k averaged about 17% crashes at 5% exploration,
   12% at 10% and 11% at 20%. Distance stayed between 1,035 and 1,085 m, near the
   500k start's 1,065 m: fewer crashes, slightly slower driving. All three levelled
   off by about 580k. See `PRECRASH_STARTS.md`.
-- **The right lane reward doesn't matter for distance (one run).** Without it,
-  from the 580k 10% exploration model: 16% and 1,055 m at 660k, a dip while it
+- **The right lane reward made little difference to distance (one run,
+  confounded).** This run also lowered the crash reward from -5 to -2. Without
+  the lane reward, from the 580k 10% exploration model: 16% and 1,055 m at 660k, a dip while it
   relearned its values, then 14 to 16% and 1,042 to 1,080 m by 700k to 760k,
   averaging 15% and 1,059 m against 13% and 1,060 m for the lane-reward run at
   the same steps. It moved out of the right lane (27 to 33% of decisions there,
   against 47%) but drove no farther. Between 20 and 30 m/s the speed reward
   already pays per metre, so the reward isn't what limits distance; crashes are.
-- **Gamma 0.9 was worse than 0.8 (one run).** From the 580k 10% exploration
-  model to 740k: checkpoints averaged about 18% crashes and 1,050 m, against
+- **Gamma 0.9 looked worse than 0.8 (one run, confounded).** This run also
+  lowered the crash reward from -5 to -2, which may explain the extra crashes.
+  From the 580k 10% exploration model to 740k: checkpoints averaged about 18% crashes and 1,050 m, against
   about 13% and 1,055 m at gamma 0.8 over the same steps. Crashes fell from 22%
-  to 16% as it relearned, but never reached 0.8's. As on highway-v0, 0.9 didn't help.
+  to 16% as it relearned, but never reached 0.8's.
 - **The physics frame rate doesn't matter (one model).** The 340k model, trained
   at 5 frames a second, scored 16% and 1,040 m at 5 and 18% and 1,051 m at 15 on
   the same 200 layouts. The agent decides once a second either way, and NPCs
@@ -137,11 +149,13 @@ Ranked by what each could gain for its cost. Training runs at about 250 steps a
 second, so 80k steps take about 5 minutes, and a 200-episode score about a
 minute.
 
-1. **The crash penalty.** -2 is mild against the speed reward. Try -1 and -4
-   from the same model to see which way distance moves: safer but slower, or
-   faster but more crashes.
+1. **The crash penalty, done cleanly.** -5 came in by accident with pre-crash
+   starts, and two runs that went back to -2 crashed more. To separate the two,
+   resume the 500k `model.zip` (trained at -2) for 80k steps at -5 with no
+   pre-crash starts, against pre-crash starts at -2.
 2. **10% exploration without pre-crash starts (about 5 minutes).** Resume the
-   500k `model.zip` for 80k steps at 10% exploration, with normal starts only.
+   500k `model.zip` for 80k steps at 10% exploration and -5 crash, to match
+   the pre-crash runs, with normal starts only.
    Crashes fell from about 17% to 12% only once exploration rose alongside
    pre-crash starts; exploration was never raised on its own. This shows which
    change did the work, and whether the recipe needs pre-crash starts at all.
@@ -164,8 +178,10 @@ minute.
 
 The same 200 fixed layouts (seeds 0 to 199), with 40 s episodes. One chain from
 scratch, DQN, no normalizing, -2 crash, learning rate 2.5e-4, 15k buffer, seed
-1, in `fast_raw_crash2/fast-penalty2-lr25-seed1_chain/`. `best_model.zip` unless
-noted. Sorted by distance.
+1, in `fast_raw_crash2/fast-penalty2-lr25-seed1_chain/`, grouped there into a
+folder per settings. The pre-crash runs at 5, 10 and 20% exploration (580k and
+740k) trained with a -5 crash instead. `best_model.zip` unless noted. Sorted by
+distance.
 
 | Run | Distance | Crash rate | Mean speed | Own reward |
 |---|---|---|---|---|

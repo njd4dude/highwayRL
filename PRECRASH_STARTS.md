@@ -10,6 +10,13 @@ exploration raised to 10% or 20%. Distance did not improve: it stayed near
 1,065 m, because the model drove slightly slower. All runs levelled off by
 about 580k steps. Each setting is one run on one seed.
 
+**Correction (2026-12-14):** every pre-crash run here trained with a -5 crash
+reward, not the -2 of the 500k model it resumed. Resumed runs then took
+config.py's default reward instead of their parent's (since fixed). So the
+drop in crashes came from pre-crash starts and a harsher crash reward together,
+and this write-up can't say how much each did. The 5%, 10% and 20% exploration
+runs all used -5, so comparing them with each other is fair.
+
 ## Hypothesis
 
 Training the 500k model from just before its own crashes teaches it to get out
@@ -83,10 +90,10 @@ with no lead-up. 29 are in the training set and 7 are held out.
 | Episodes from pre-crash starts | 30%, from the 148 training starts only |
 | Exploration | 5%, unchanged |
 | Learning rate | 2.5e-4 |
-| Reward | no normalizing, -2 crash |
+| Reward | no normalizing, -5 crash (the 500k model trained at -2; see the correction) |
 | Seed | 1 |
 
-Run folder: `runs/fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261211_155100_dqn_580k-fast-penalty2-lr25-precrash30-seed1`
+Run folder: `runs/fast_raw_crash2/fast-penalty2-lr25-seed1_chain/precrash30-500k-crash5/20261211_155100_dqn_580k-fast-penalty2-lr25-precrash30-seed1`
 
 ## Results
 

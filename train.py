@@ -23,7 +23,9 @@ To continue from a saved model, in a new run folder:
 
 `--resume` also takes a file from a run's `checkpoints/`. `--timesteps` then means
 additional steps, and the model keeps its saved learning rate unless you pass one.
-Step counts carry on from the saved model. A resumed DQN reloads the run's
+Step counts carry on from the saved model, and so does its reward and other env
+settings (config.py's ENV_CONFIG is only for new runs); options such as
+`--collision-reward` change them, and the run prints what changed. A resumed DQN reloads the run's
 `replay_buffer.pkl` when resuming from its `model.zip`. Other files, and runs from
 before that was saved, start with an empty buffer.
 
@@ -31,8 +33,13 @@ Runs are grouped by reward in `runs/<reward group>/`, such as `raw_crash2`, so
 `tensorboard --logdir runs/raw_crash2` only shows reward curves that compare.
 A resumed run goes in the same chain folder as the run it continues, so
 `tensorboard --logdir runs/<group>/<chain>` shows the whole lineage from step 0.
-If that run isn't in a chain yet, it moves into a new `<its name>_chain/` folder
-in its group first, and the logs are updated to its new path.
+If that run isn't in a chain yet, it moves into a new `<its name>_chain/base/`
+folder in its group first, and the logs are updated to its new path. Inside a
+chain, runs are grouped by settings: `base/` holds runs with the chain's first
+settings, and a run that changes any (exploration, gamma, reward, pre-crash
+starts...) goes in a branch folder named by what differs from `base/`, such as
+`precrash30-500k-eps10/`. A resumed run that changes nothing stays in its
+parent's folder. Chains from before branches (highway-v0's) stay flat.
 
 Each run writes a unique folder under `runs/` and adds an entry to
 RUN_LOG.md. Ctrl+C stops early and still saves. Watch it with
@@ -40,6 +47,7 @@ RUN_LOG.md. Ctrl+C stops early and still saves. Watch it with
 """
 
 import argparse
+import ast
 import json
 import re
 import shutil
@@ -58,6 +66,7 @@ import numpy as np
 
 from evaluate import (
     RECORD_CHOICES, describe, episodes_to_record, load_best, make_envs, make_eval_envs, run_algo, score, trained_env_id,
+    trained_reward,
 )
 
 MODELS = {"dqn": DQN, "ppo": PPO}
@@ -165,29 +174,115 @@ def move_in_logs(old: str, new: str) -> None:
                 file.write(new_text)
 
 
-def _run_folder(resume: Path | None) -> tuple[Path, Path | None]:
+# Settings that put a resumed run in a different branch of its chain when they change.
+BRANCH_HYPERPARAMETERS = (
+    "learning_rate", "gamma", "exploration_final_eps", "exploration_fraction", "target_update_interval", "buffer_size",
+)
+
+
+def _starts_label(path: Path) -> str:
+    """`500k` for runs/.../<stamp>_dqn_500k-.../precrash.json, plus the file's name if not precrash.json."""
+    match = re.match(r"^\d{8}_\d{6}_[a-z]+_(\d+k)-", path.parent.name)
+    label = match.group(1) if match else re.sub(r"[^A-Za-z0-9]+", "", path.parent.name)
+    stem = path.stem.removeprefix("precrash").strip("_")
+    return f"{label}-{stem}" if stem else label
+
+
+def run_settings(run_dir: Path) -> dict:
+    """The settings a run trained with that decide its branch, read from its run.txt."""
+    settings = {"env_config": {}, "starts": None}
+    in_hyperparameters = False
+    for line in (run_dir / "run.txt").read_text(encoding="utf-8").splitlines():
+        if line.startswith("env_config: "):
+            settings["env_config"] = ast.literal_eval(line.removeprefix("env_config: "))
+        elif line.startswith("hard_layouts: "):
+            match = re.match(r"\d+ (pre-crash starts|layouts) from (.+), (\d+)% of episodes$", line.removeprefix("hard_layouts: "))
+            if match:
+                kind = "precrash" if match.group(1) == "pre-crash starts" else "hard"
+                settings["starts"] = (kind, _starts_label(Path(match.group(2))), int(match.group(3)))
+        elif line == "hyperparameters:":
+            in_hyperparameters = True
+        elif in_hyperparameters and line.startswith("  "):
+            key, value = line.strip().split(": ", 1)
+            if key in BRANCH_HYPERPARAMETERS:
+                settings[key] = ast.literal_eval(value)
+    return settings
+
+
+def _tag(key: str, value) -> str:
+    """A short folder-name word for one setting."""
+    formats = {
+        "learning_rate": lambda v: f"lr{v * 1e5:g}",
+        "gamma": lambda v: f"gamma{v:g}".replace("0.", "0"),
+        "exploration_final_eps": lambda v: f"eps{v * 100:g}",
+        "exploration_fraction": lambda v: f"expfrac{v * 100:g}",
+        "target_update_interval": lambda v: f"target{v}",
+        "buffer_size": lambda v: f"buffer{v / 1000:g}k",
+        "collision_reward": lambda v: f"crash{abs(v):g}",
+        "right_lane_reward": lambda v: f"right{v:g}",
+        "high_speed_reward": lambda v: f"speed{v:g}",
+        "normalize_reward": lambda v: "norm" if v else "raw",
+        "policy_frequency": lambda v: f"{v}hz",
+    }
+    if key in formats:
+        return formats[key](value)
+    return re.sub(r"[^A-Za-z0-9.]+", "", f"{key}{value}")[:24]
+
+
+def branch_name(base: dict, settings: dict) -> str:
+    """`base`, or a name for what these settings change from the chain's base settings."""
+    tags = []
+    if settings["starts"] != base["starts"]:
+        if settings["starts"] is None:
+            tags.append("nostarts")
+        else:
+            kind, label, percent = settings["starts"]
+            tags.append(f"{kind}{percent}-{label}")
+    tags += [_tag(key, settings.get(key)) for key in BRANCH_HYPERPARAMETERS if settings.get(key) != base.get(key)]
+    old, new = base["env_config"], settings["env_config"]
+    tags += [_tag(key, new.get(key)) for key in sorted(set(old) | set(new)) if old.get(key) != new.get(key)]
+    return "-".join(tags) or "base"
+
+
+def chain_base(chain: Path) -> dict:
+    """Settings of a chain's first run, the one with the fewest steps."""
+    runs = []
+    for run_txt in chain.rglob("run.txt"):
+        steps = re.search(r"^total_steps: (\d+)$", run_txt.read_text(encoding="utf-8"), re.M)
+        runs.append((int(steps.group(1)) if steps else 0, run_txt.parent))
+    return run_settings(min(runs)[1])
+
+
+def _run_folder(resume: Path | None, settings: dict | None = None) -> tuple[Path, Path | None]:
     """Where a new run goes, and the resume file's path after any move.
 
     Runs sit in a folder per reward, runs/<reward group>/, so the reward curves in
     one folder compare fairly. A run continuing another goes in that run's chain
-    folder. If the run it continues isn't in a chain yet, that run first moves
-    into a new chain folder named after it, and the logs follow.
+    folder, in the branch for its settings (see branch_name). If the run it
+    continues isn't in a chain yet, that run first moves into a new chain
+    folder's base/, and the logs follow. Chains made before branches are flat:
+    a run continuing one of those goes next to it.
     """
     runs = Path(config.RUNS_FOLDER)
     if resume is None:
         return runs / config.reward_group(config.ENV_CONFIG), None
     source = resume.parent.parent if resume.parent.name == "checkpoints" else resume.parent
-    if source.parent.parent.resolve() != runs.resolve():
+    if source.parent.name.endswith("_chain"):  # a flat chain from before branches
         return source.parent, resume
-    # 20261106_142353_dqn_120k-default-seed2 -> default-seed2_chain
-    label = re.sub(r"^\d{8}_\d{6}_[a-z]+_(\d+k-)?", "", source.name)
-    chain = source.parent / f"{label}_chain"
-    chain.mkdir(exist_ok=True)
-    moved = chain / source.name
-    shutil.move(str(source), str(moved))
-    print(f"Moved {source} into {chain}")
-    move_in_logs(source.relative_to(runs).as_posix(), moved.relative_to(runs).as_posix())
-    return chain, moved / resume.relative_to(source)
+    if source.parent.parent.name.endswith("_chain"):  # chain/<branch>/<run>
+        chain = source.parent.parent
+    else:
+        # 20261106_142353_dqn_120k-default-seed2 -> default-seed2_chain
+        label = re.sub(r"^\d{8}_\d{6}_[a-z]+_(\d+k-)?", "", source.name)
+        chain = source.parent / f"{label}_chain"
+        moved = chain / "base" / source.name
+        moved.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(source), str(moved))
+        print(f"Moved {source} into {moved.parent}")
+        move_in_logs(source.relative_to(runs).as_posix(), moved.relative_to(runs).as_posix())
+        resume = moved / resume.relative_to(source)
+    branch = branch_name(chain_base(chain), settings) if settings else resume.parent.parent.name
+    return chain / branch, resume
 
 
 def _add_experiment(run_dir: Path, results: dict, hypothesis: str, change: str) -> None:
@@ -223,7 +318,23 @@ def train(
 ) -> Path:
     settings = config.ALGORITHMS[algo]
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    folder, resume = _run_folder(resume)
+    settings_now = None
+    if resume:
+        source = resume.parent.parent if resume.parent.name == "checkpoints" else resume.parent
+        settings_now = run_settings(source)
+        settings_now["env_config"] = dict(config.ENV_CONFIG)
+        chosen = {
+            "learning_rate": learning_rate, "gamma": gamma, "exploration_final_eps": exploration_final_eps,
+            "exploration_fraction": exploration_fraction, "target_update_interval": target_update_interval,
+            "buffer_size": buffer_size,
+        }
+        settings_now.update({key: value for key, value in chosen.items() if value is not None})
+        starts_file = precrash or hard_layouts
+        settings_now["starts"] = (
+            ("precrash" if precrash else "hard", _starts_label(starts_file), round(hard_fraction * 100))
+            if starts_file else None
+        )
+    folder, resume = _run_folder(resume, settings_now)
     run_dir = folder / f"{stamp}_{algo}_{name}"
     run_dir.mkdir(parents=True)
     print(f"Run folder: {run_dir}")
@@ -319,9 +430,14 @@ def train(
 REWARD_OPTIONS = ("collision_reward", "high_speed_reward", "right_lane_reward")
 
 
-def env_config_from_args(args: argparse.Namespace) -> dict:
-    """ENV_CONFIG with this run's command line options applied."""
-    env_config = {"duration": config.EPISODE_SECONDS} if args.default_reward else dict(config.ENV_CONFIG)
+def env_config_from_args(args: argparse.Namespace, parent: dict | None = None) -> dict:
+    """The env settings for this run: its options applied to ENV_CONFIG, or for a
+    resumed run to the settings of the run it continues, so a resumed run keeps
+    its reward unless an option changes it."""
+    if args.default_reward:
+        env_config = {"duration": config.EPISODE_SECONDS}
+    else:
+        env_config = dict(parent if parent is not None else config.ENV_CONFIG)
     for name in REWARD_OPTIONS:
         value = getattr(args, name)
         if value is not None:
@@ -397,8 +513,8 @@ if __name__ == "__main__":
     parser.add_argument("--hypothesis", required=True, help="What this run should show.")
     parser.add_argument("--change", required=True, help="What differs from the run it builds on.")
     args = parser.parse_args()
-    config.ENV_CONFIG = env_config_from_args(args)
     algo = args.algo
+    parent_env_config = None
     if args.resume:
         if not args.resume.is_file():
             parser.error(f"--resume file not found: {args.resume}")
@@ -407,6 +523,15 @@ if __name__ == "__main__":
         algo = run_algo(source)
         if trained_env_id(source) != config.ENV_ID:
             parser.error(f"{args.resume} trained on {trained_env_id(source)}, but config.py uses {config.ENV_ID}")
+        parent_env_config = trained_reward(source)
+    config.ENV_CONFIG = env_config_from_args(args, parent_env_config)
+    if parent_env_config is not None:
+        changed = {
+            key: (parent_env_config.get(key), config.ENV_CONFIG.get(key))
+            for key in set(parent_env_config) | set(config.ENV_CONFIG)
+            if parent_env_config.get(key) != config.ENV_CONFIG.get(key)
+        }
+        print(f"Env settings changed from the resumed run: {changed}" if changed else "Env settings kept from the resumed run")
     dqn_only = (args.exploration_fraction, args.exploration_final_eps, args.target_update_interval, args.buffer_size)
     if algo != "dqn" and any(option is not None for option in dqn_only):
         parser.error("--exploration-fraction, --exploration-final-eps, --target-update-interval and "

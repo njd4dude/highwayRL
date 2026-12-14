@@ -80,8 +80,13 @@ no normalizing and a -2 crash penalty. The name lists normalizing (`norm` or
 `raw`), the crash penalty, then any other change, such as `speed2`, `right0` or
 `2hz`. Inside a group, folders ending in `_chain` hold a run and its `--resume`
 continuations, so `tensorboard --logdir runs/raw_crash2/penalty2_chain` shows one
-line of training from step 0. `train.py` puts each new run in the right place
-itself. Crash rate, speed and distance curves compare across every group.
+line of training from step 0. Newer chains are split by settings: `base/` holds
+runs with the chain's first settings, and a resumed run that changes any (such
+as exploration, gamma, the reward or pre-crash starts) goes in a folder named
+by what differs from `base/`, such as `precrash30-500k-eps10-crash5/`. A resumed
+run keeps its parent's reward unless an option changes it. A run's own reward
+curves can then differ from its chain's group name, so check `run.txt`.
+`train.py` puts each new run in the right place itself. Crash rate, speed and distance curves compare across every group.
 
 ## Files
 
