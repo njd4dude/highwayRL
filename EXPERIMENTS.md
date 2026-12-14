@@ -68,11 +68,16 @@ scoring noise; "one run" means a single run each, so it could be luck.
   dip to 37% at 230k as it drove faster, then 16% and 1,040 m at 340k.
 - **Training on to 500k didn't improve on 340k (one chain).** model.zip scored
   16% and 1,065 m, level with 340k; best_model.zip fell to 28% and 993 m.
-- **Training from pre-crash starts helped (one run).** Resuming 500k for 80k
-  steps with 30% of episodes starting 5 decisions before its own crashes:
-  best_model.zip scored 12% and 1,080 m, the best yet, and crashed from 38% of
-  37 held-out pre-crash starts (was 100%). The final model.zip fitted the
-  training starts (32% trained-on, 70% held-out) and scored 24% and 998 m.
+- **Training from pre-crash starts cut crashes, but not distance (one seed).**
+  Resuming 500k with 30% of episodes starting 5 decisions before its own
+  crashes: at 580k best_model.zip crashed from 38% of 37 held-out pre-crash
+  starts (was 100%), and scored 12% and 1,080 m on the 200 layouts. At 5%
+  exploration that didn't last: by 740k the checkpoints were back to 15 to 20%.
+- **More exploration with pre-crash starts lowered crashes (one seed each).**
+  Checkpoints from 540k to 740k averaged about 17% crashes at 5% exploration,
+  12% at 10% and 11% at 20%. Distance stayed between 1,035 and 1,085 m, near the
+  500k start's 1,065 m: fewer crashes, slightly slower driving. All three levelled
+  off by about 580k. See `PRECRASH_STARTS.md`.
 - **The physics frame rate doesn't matter (one model).** The 340k model, trained
   at 5 frames a second, scored 16% and 1,040 m at 5 and 18% and 1,051 m at 15 on
   the same 200 layouts. The agent decides once a second either way, and NPCs
@@ -135,10 +140,20 @@ noted. Sorted by distance.
 
 | Run | Distance | Crash rate | Mean speed | Own reward |
 |---|---|---|---|---|
+| `20261211_183530_dqn_740k-fast-penalty2-lr25-precrash30-eps10-seed1-resumed` | 1085 m | 9% | 28.5 m/s | 15.12 / 20 |
+| `20261211_165157_dqn_580k-fast-penalty2-lr25-precrash30-eps20-seed1`, `model.zip | 1082 m | 8% | 28.3 m/s | 14.68 / 20 |
 | `20261211_155100_dqn_580k-fast-penalty2-lr25-precrash30-seed1` (30% from pre-crash starts) | 1080 m | 12% | 28.6 m/s | 14.90 / 20 |
+| `20261211_185233_dqn_740k-fast-penalty2-lr25-precrash30-eps20-seed1-resumed` | 1078 m | 9% | 28.5 m/s | 14.80 / 20 |
+| `20261211_165157_dqn_580k-fast-penalty2-lr25-precrash30-eps20-seed1` (20% exploration) | 1074 m | 9% | 28.3 m/s | 14.61 / 20 |
+| `20261211_181851_dqn_740k-fast-penalty2-lr25-precrash30-seed1-resumed` | 1072 m | 14% | 28.7 m/s | 14.86 / 20 |
+| `20261211_164314_dqn_580k-fast-penalty2-lr25-precrash30-eps10-seed1`, `model.zip | 1071 m | 9% | 28.4 m/s | 14.72 / 20 |
+| `20261211_181851_dqn_740k-fast-penalty2-lr25-precrash30-seed1-resumed`, `model.zip | 1070 m | 15% | 28.7 m/s | 14.87 / 20 |
+| `20261211_164314_dqn_580k-fast-penalty2-lr25-precrash30-eps10-seed1` (10% exploration) | 1069 m | 12% | 28.5 m/s | 14.58 / 20 |
 | `20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed`, `model.zip` | 1065 m | 16% | 28.8 m/s | 15.23 / 20 |
+| `20261211_183530_dqn_740k-fast-penalty2-lr25-precrash30-eps10-seed1-resumed`, `model.zip | 1052 m | 16% | 28.6 m/s | 14.20 / 20 |
 | `20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed`, `model.zip` | 1043 m | 20% | 28.9 m/s | 15.00 / 20 |
 | `20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed` | 1040 m | 16% | 28.9 m/s | 15.02 / 20 |
+| `20261211_185233_dqn_740k-fast-penalty2-lr25-precrash30-eps20-seed1-resumed`, `model.zip | 1034 m | 12% | 27.9 m/s | 13.67 / 20 |
 | `20261210_172107_dqn_180k-fast-penalty2-lr25-seed1-resumed` | 1002 m | 23% | 28.2 m/s | 13.76 / 20 |
 | `20261211_155100_dqn_580k-fast-penalty2-lr25-precrash30-seed1`, `model.zip` | 998 m | 24% | 28.6 m/s | 13.26 / 20 |
 | `20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed` | 993 m | 28% | 28.9 m/s | 14.00 / 20 |

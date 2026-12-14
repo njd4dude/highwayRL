@@ -3,11 +3,12 @@
 2026-12-11 · highway-fast-v0, 40 s episodes, DQN
 
 Starting 30% of training episodes 5 decisions before the model's own crashes
-cut crashes on the 200 fixed layouts from 16% to 12% and raised distance from
-1,065 m to 1,080 m. That makes it the best highway-fast-v0 model so far. From 37
-crash situations it never trained on, it went from crashing every time to
-crashing 38% of the time. This is one run on one seed, and only the checkpoint
-chosen by the mid-training evals (`best_model.zip`) improved.
+taught it to get out of most of them. From 37 crash situations it never trained
+on, it went from crashing every time to crashing 38% of the time. On the 200
+fixed layouts, crashes fell from 16% to about 11 to 12% on average, but only with
+exploration raised to 10% or 20%. Distance did not improve: it stayed near
+1,065 m, because the model drove slightly slower. All runs levelled off by
+about 580k steps. Each setting is one run on one seed.
 
 ## Hypothesis
 
@@ -98,9 +99,9 @@ Run folder: `runs/fast_raw_crash2/fast-penalty2-lr25-seed1_chain/20261211_155100
 | 340k `best_model.zip` | 16% | 1,040 m | 28.9 m/s |
 | 580k `model.zip` (final) | 24% | 998 m | 28.6 m/s |
 
-The 4-point drop is about 2 standard errors on 200 episodes, so it is
-probably real but not certain. Speed barely changed, so it did not get safer
-by driving slower.
+The 4-point drop is only about 1.2 standard errors of the difference between
+two 200-episode scores, so on its own it could be luck. The longer runs below
+show it did not last at 5% exploration.
 
 ### Pre-crash starts
 
@@ -142,10 +143,50 @@ What `best_model.zip` did compared with the 500k model:
   the 500k model chose FASTER at decision 1 and crashed at step 2. The 580k
   model chose IDLE and drove all 40 steps.
 
+## More exploration and longer training
+
+The 5% run's gain could have been luck, and the hard-layout run suggested the
+model explored too little near crashes. So two more runs repeated the 580k run
+with exploration at 10% and 20%, for every episode, not only pre-crash ones.
+Then all three continued to 740k with the same settings, scored at checkpoints.
+
+### 200 fixed layouts along each run (crash rate / distance)
+
+| Steps | 5% exploration | 10% | 20% |
+|---|---|---|---|
+| 500k (start) | 16% / 1,065 m | 16% / 1,065 m | 16% / 1,065 m |
+| 540k | 16% / 1,049 m | 12% / 1,049 m | 12% / 1,048 m |
+| 580k | 24% / 998 m | 9% / 1,071 m | 8% / 1,082 m |
+| 620k | 20% / 1,022 m | 12% / 1,041 m | 9% / 1,078 m |
+| 660k | 16% / 1,056 m | 11% / 1,075 m | 10% / 1,072 m |
+| 700k | 16% / 1,050 m | 12% / 1,053 m | 17% / 1,048 m |
+| 740k | 15% / 1,070 m | 16% / 1,052 m | 12% / 1,034 m |
+| `best_model.zip`, 580k–740k | 14% / 1,072 m | 9% / 1,085 m | 9% / 1,078 m |
+
+Rows 540k to 740k are checkpoints and `model.zip` files, not `best_model.zip`.
+The 580k `best_model.zip` scores were 12% / 1,080 m, 12% / 1,069 m and
+9% / 1,074 m.
+
+- **More exploration lowered crashes.** From 540k to 740k, crashes averaged
+  about 17% at 5%, 12% at 10% and 11% at 20%. Six checkpoints a run make this
+  firmer than one end point, though they come from one seed each.
+- **Distance did not improve.** Nearly every score sits between 1,035 and
+  1,085 m, around the 500k start's 1,065 m. Speed fell slightly with more
+  exploration, to 27.9 to 28.5 m/s at 20%, cancelling out the fewer crashes.
+- **All three levelled off by about 580k.** After that, scores swing by about
+  ±4 points from checkpoint to checkpoint, as much as the gaps between settings.
+- **At 5% the final model no longer fell apart for good.** Its 24% at 580k
+  recovered to 15 to 16%, but never beat the start.
+- **Held-out pre-crash starts at 580k:** 38% crashed at 5%, 43% at 10% and 30%
+  at 20% (`best_model.zip`). With 37 starts, each is worth about 3 points, too
+  few to separate these.
+
 ## Caveats
 
-- **One run, one seed.** Single DQN runs have varied widely before, from 17% to
-  49% crashes with identical settings.
+- **One run per setting, one seed.** Single DQN runs have varied widely before,
+  from 17% to 49% crashes with identical settings.
+- **Exploration was raised everywhere.** These runs don't show whether the gain
+  comes from exploring near crashes or in ordinary driving.
 - **The held-out starts are similar to the training ones.** They come from the
   same 1,000 layouts and the same 500k model. The 200 fixed layouts remain the
   main score.
@@ -154,10 +195,14 @@ What `best_model.zip` did compared with the 500k model:
 
 ## Next steps
 
-1. **Repeat on other seeds** to see whether 12% holds.
-2. **Raise exploration** (`--exploration-final-eps 0.1` or `0.2`) so the model
-   tries more moves at the key moment.
-3. **Randomise the lead**, starting 3 to 10 decisions before the crash, or move
+1. **Repeat 5% and 20% on other seeds** to see whether the drop from about 17%
+   to 11% crashes holds.
+2. **Explore more only near crashes**: 20% for the first 5 decisions after a
+   pre-crash start takes over, 5% elsewhere. This needs a small DQN subclass
+   that sets exploration per env.
+3. **Reward distance** if the goal is distance, since fewer crashes alone did
+   not add any.
+4. **Randomise the lead**, starting 3 to 10 decisions before the crash, or move
    the start further back as the model improves.
-4. **Repeat the loop**: build new pre-crash starts from the 580k model's own
+5. **Repeat the loop**: build new pre-crash starts from a newer model's own
    crashes and train on those.
