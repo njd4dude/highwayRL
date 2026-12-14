@@ -140,16 +140,21 @@ minute.
 1. **The crash penalty.** -2 is mild against the speed reward. Try -1 and -4
    from the same model to see which way distance moves: safer but slower, or
    faster but more crashes.
-2. **Randomise the lead.** Start 3 to 10 decisions before each crash, not
+2. **10% exploration without pre-crash starts (about 5 minutes).** Resume the
+   500k `model.zip` for 80k steps at 10% exploration, with normal starts only.
+   Crashes fell from about 17% to 12% only once exploration rose alongside
+   pre-crash starts; exploration was never raised on its own. This shows which
+   change did the work, and whether the recipe needs pre-crash starts at all.
+3. **Randomise the lead.** Start 3 to 10 decisions before each crash, not
    always 5. The early crashes (in the first 5 decisions) are the ones the
    model still fails most: 18 of 29 it trained on.
-3. **Explore more only near crashes.** 20% for the first 5 decisions after a
+4. **Explore more only near crashes.** 20% for the first 5 decisions after a
    pre-crash start takes over, 5% everywhere else. Needs a small DQN subclass
    that sets exploration per env. Shows whether the gain from 10% exploration
    comes from exploring near crashes or everywhere.
-4. **highway-v0's learning rate schedule (about 25 minutes a seed).** 5e-4 to
+5. **highway-v0's learning rate schedule (about 25 minutes a seed).** 5e-4 to
    160k, then 2.5e-4, as highway-v0's best chain used, against the 2.5e-4 chain.
-5. **Heavier traffic at 5 physics frames a second.** 4 lanes and 50 cars, about
+6. **Heavier traffic at 5 physics frames a second.** 4 lanes and 50 cars, about
    2.4 times faster than highway-v0 instead of 9, if results need to carry over
    to highway-v0's traffic.
 
