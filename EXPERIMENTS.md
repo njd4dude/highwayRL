@@ -90,6 +90,13 @@ scoring noise; "one run" means a single run each, so it could be luck.
   12% at 10% and 11% at 20%. Distance stayed between 1,035 and 1,085 m, near the
   500k start's 1,065 m: fewer crashes, slightly slower driving. All three levelled
   off by about 580k. See `PRECRASH_STARTS.md`.
+- **The right lane reward doesn't matter for distance (one run).** Without it,
+  from the 580k 10% exploration model: 16% and 1,055 m at 660k, a dip while it
+  relearned its values, then 14 to 16% and 1,042 to 1,080 m by 700k to 760k,
+  averaging 15% and 1,059 m against 13% and 1,060 m for the lane-reward run at
+  the same steps. It moved out of the right lane (27 to 33% of decisions there,
+  against 47%) but drove no farther. Between 20 and 30 m/s the speed reward
+  already pays per metre, so the reward isn't what limits distance; crashes are.
 - **The physics frame rate doesn't matter (one model).** The 340k model, trained
   at 5 frames a second, scored 16% and 1,040 m at 5 and 18% and 1,051 m at 15 on
   the same 200 layouts. The agent decides once a second either way, and NPCs
@@ -126,31 +133,23 @@ Ranked by what each could gain for its cost. Training runs at about 250 steps a
 second, so 80k steps take about 5 minutes, and a 200-episode score about a
 minute.
 
-1. **Drop the right lane reward (no code, about 8 minutes).** Resume the 580k
-   10% exploration model.zip with `--right-lane-reward 0 --collision-reward -2`,
-   keeping pre-crash starts. The model is paid up to 0.1 a step to sit in the
-   right lane, perhaps behind slower cars. A "distance reward" (speed paid from
-   0 m/s, no lane reward) is mostly this change: between 20 and 30 m/s, where
-   the car spends nearly all its time, the speed reward already rises in a
-   straight line with speed, which is distance per step. Its replay buffer
-   starts with old-reward steps, replaced within about 15k steps.
-2. **Gamma 0.9 with pre-crash starts.** At 0.8 the model looks about 5 seconds
+1. **Gamma 0.9 with pre-crash starts.** At 0.8 the model looks about 5 seconds
    ahead, so it barely counts the rest of the episode a crash throws away. On
    highway-v0, 0.9 was no better and 0.99 unstable, but that was before
    pre-crash training.
-3. **The crash penalty.** -2 is mild against the speed reward. Try -1 and -4
+2. **The crash penalty.** -2 is mild against the speed reward. Try -1 and -4
    from the same model to see which way distance moves: safer but slower, or
    faster but more crashes.
-4. **Randomise the lead.** Start 3 to 10 decisions before each crash, not
+3. **Randomise the lead.** Start 3 to 10 decisions before each crash, not
    always 5. The early crashes (in the first 5 decisions) are the ones the
    model still fails most: 18 of 29 it trained on.
-5. **Explore more only near crashes.** 20% for the first 5 decisions after a
+4. **Explore more only near crashes.** 20% for the first 5 decisions after a
    pre-crash start takes over, 5% everywhere else. Needs a small DQN subclass
    that sets exploration per env. Shows whether the gain from 10% exploration
    comes from exploring near crashes or everywhere.
-6. **highway-v0's learning rate schedule (about 25 minutes a seed).** 5e-4 to
+5. **highway-v0's learning rate schedule (about 25 minutes a seed).** 5e-4 to
    160k, then 2.5e-4, as highway-v0's best chain used, against the 2.5e-4 chain.
-7. **Heavier traffic at 5 physics frames a second.** 4 lanes and 50 cars, about
+6. **Heavier traffic at 5 physics frames a second.** 4 lanes and 50 cars, about
    2.4 times faster than highway-v0 instead of 9, if results need to carry over
    to highway-v0's traffic.
 
@@ -175,10 +174,14 @@ noted. Sorted by distance.
 | `20261211_181851_dqn_740k-fast-penalty2-lr25-precrash30-seed1-resumed`, `model.zip | 1070 m | 15% | 28.7 m/s | 14.87 / 20 |
 | `20261211_164314_dqn_580k-fast-penalty2-lr25-precrash30-eps10-seed1` (10% exploration) | 1069 m | 12% | 28.5 m/s | 14.58 / 20 |
 | `20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed`, `model.zip` | 1065 m | 16% | 28.8 m/s | 15.23 / 20 |
+| `20261214_135117_dqn_760k-fast-penalty2-right0-lr25-precrash30-eps10-seed1-resumed`, `model.zip | 1059 m | 15% | 28.8 m/s | 12.71 / 16 |
+| `20261214_132731_dqn_660k-fast-penalty2-right0-lr25-precrash30-eps10-seed1-resumed`, `model.zip | 1055 m | 16% | 28.6 m/s | 12.38 / 16 |
+| `20261214_135117_dqn_760k-fast-penalty2-right0-lr25-precrash30-eps10-seed1-resumed` (no right lane reward) | 1054 m | 14% | 28.6 m/s | 12.46 / 16 |
 | `20261211_183530_dqn_740k-fast-penalty2-lr25-precrash30-eps10-seed1-resumed`, `model.zip | 1052 m | 16% | 28.6 m/s | 14.20 / 20 |
 | `20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed`, `model.zip` | 1043 m | 20% | 28.9 m/s | 15.00 / 20 |
 | `20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed` | 1040 m | 16% | 28.9 m/s | 15.02 / 20 |
 | `20261211_185233_dqn_740k-fast-penalty2-lr25-precrash30-eps20-seed1-resumed`, `model.zip | 1034 m | 12% | 27.9 m/s | 13.67 / 20 |
+| `20261214_132731_dqn_660k-fast-penalty2-right0-lr25-precrash30-eps10-seed1-resumed` (no right lane reward) | 1025 m | 21% | 28.8 m/s | 12.14 / 16 |
 | `20261210_172107_dqn_180k-fast-penalty2-lr25-seed1-resumed` | 1002 m | 23% | 28.2 m/s | 13.76 / 20 |
 | `20261211_155100_dqn_580k-fast-penalty2-lr25-precrash30-seed1`, `model.zip` | 998 m | 24% | 28.6 m/s | 13.26 / 20 |
 | `20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed` | 993 m | 28% | 28.9 m/s | 14.00 / 20 |
