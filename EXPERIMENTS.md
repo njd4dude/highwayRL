@@ -126,20 +126,31 @@ Ranked by what each could gain for its cost. Training runs at about 250 steps a
 second, so 80k steps take about 5 minutes, and a 200-episode score about a
 minute.
 
-1. **A reward that pays for distance.** No right lane reward and a speed reward
-   from 0 to 30 m/s, so each step's reward matches the metres covered. Fewer
-   crashes alone haven't added distance: the model trades some speed for
-   safety, which this reward would price directly.
-2. **Explore more only near crashes.** 20% for the first 5 decisions after a
+1. **Drop the right lane reward (no code, about 8 minutes).** Resume the 580k
+   10% exploration model.zip with `--right-lane-reward 0 --collision-reward -2`,
+   keeping pre-crash starts. The model is paid up to 0.1 a step to sit in the
+   right lane, perhaps behind slower cars. A "distance reward" (speed paid from
+   0 m/s, no lane reward) is mostly this change: between 20 and 30 m/s, where
+   the car spends nearly all its time, the speed reward already rises in a
+   straight line with speed, which is distance per step. Its replay buffer
+   starts with old-reward steps, replaced within about 15k steps.
+2. **Gamma 0.9 with pre-crash starts.** At 0.8 the model looks about 5 seconds
+   ahead, so it barely counts the rest of the episode a crash throws away. On
+   highway-v0, 0.9 was no better and 0.99 unstable, but that was before
+   pre-crash training.
+3. **The crash penalty.** -2 is mild against the speed reward. Try -1 and -4
+   from the same model to see which way distance moves: safer but slower, or
+   faster but more crashes.
+4. **Randomise the lead.** Start 3 to 10 decisions before each crash, not
+   always 5. The early crashes (in the first 5 decisions) are the ones the
+   model still fails most: 18 of 29 it trained on.
+5. **Explore more only near crashes.** 20% for the first 5 decisions after a
    pre-crash start takes over, 5% everywhere else. Needs a small DQN subclass
    that sets exploration per env. Shows whether the gain from 10% exploration
    comes from exploring near crashes or everywhere.
-3. **Randomise the lead.** Start 3 to 10 decisions before each crash, not
-   always 5. The early crashes (in the first 5 decisions) are the ones the
-   model still fails most: 18 of 29 it trained on.
-4. **highway-v0's learning rate schedule (about 25 minutes a seed).** 5e-4 to
+6. **highway-v0's learning rate schedule (about 25 minutes a seed).** 5e-4 to
    160k, then 2.5e-4, as highway-v0's best chain used, against the 2.5e-4 chain.
-5. **Heavier traffic at 5 physics frames a second.** 4 lanes and 50 cars, about
+7. **Heavier traffic at 5 physics frames a second.** 4 lanes and 50 cars, about
    2.4 times faster than highway-v0 instead of 9, if results need to carry over
    to highway-v0's traffic.
 
