@@ -49,17 +49,18 @@ from highway-v0 and haven't been retested here.
 | Replay buffer | 15k | Untested here; 50k was slightly ahead on highway-v0, within noise |
 | Decisions a second | 1 | From highway-v0: 2 was no better (one run) |
 | Training | About 500k steps, resuming from `model.zip` with its replay buffer | One chain; it dipped at 230k, then levelled off from 340k |
-| Then pre-crash starts | 30% of episodes from 5 decisions before the model's own crashes, for 80k steps | One seed, with -5 crash; with it crashes fell but not distance, levelled off by 580k. Not separated from the crash reward |
+| Then pre-crash starts | 30% of episodes from 5 decisions before the model's own crashes; rebuild them from the current model's crashes | One seed, with -5 crash. Exploration and -5 without them didn't cut crashes, so they matter. Fresh starts were slightly better than old ones, within noise |
 | Exploration with pre-crash starts | 10% | Chosen, not proven (2026-12-14): one seed each, 10% and 20% both about 11 to 12% crashes against 17% at 5%; 10% had the best distance. Not checked on more seeds, for time |
 | Scoring | `best_model.zip` over 200 episodes on the fixed layouts | As on highway-v0 |
 
 To start from the best point rather than from scratch, resume
-`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/precrash30-500k-eps10-crash5/20261211_164314_dqn_580k-fast-penalty2-lr25-precrash30-eps10-seed1/model.zip`
-(9% crashes, 1,071 m, 10% exploration, with its replay buffer). The best model's
-own `model.zip` scored worse (16%, 1,052 m), and `best_model.zip` has no replay
-buffer saved with it. To try something else from before pre-crash training, resume the
-500k `model.zip` (16%, 1,065 m) in `20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed`,
-whose folder also holds `precrash.json`.
+`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/precrash30-580k-combined-eps10-crash5/20261214_152649_dqn_740k-fast-penalty5-lr25-precrashcomb30-eps10-seed1-resumed/model.zip`
+(10% crashes, 1,085 m, -5 crash, 10% exploration, with its replay buffer), with
+`--precrash` pointing at the `precrash_combined.json` in
+`precrash30-500k-eps10-crash5/20261211_164314_dqn_580k-fast-penalty2-lr25-precrash30-eps10-seed1/`.
+A resumed run keeps its parent's reward. To try something else from before
+pre-crash training, resume the 500k `model.zip` (16%, 1,065 m, -2 crash) in
+`base/20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed`.
 
 ## Reading scores
 
@@ -100,6 +101,18 @@ scoring noise; "one run" means a single run each, so it could be luck.
   12% at 10% and 11% at 20%. Distance stayed between 1,035 and 1,085 m, near the
   500k start's 1,065 m: fewer crashes, slightly slower driving. All three levelled
   off by about 580k. See `PRECRASH_STARTS.md`.
+- **Pre-crash starts did part of the work (one run each).** 10% exploration
+  and -5 crash without pre-crash starts, from the same 500k model: 15 to 17%
+  crashes and 1,022 to 1,035 m at 540k to 580k (best_model.zip 12%, 1,065 m),
+  no better than the 500k start, against 9 to 12% and 1,049 to 1,071 m with
+  them. From the 500k model's 37 held-out pre-crash starts, 49 to 62% crashed
+  without, 35 to 43% with.
+- **More, fresher pre-crash starts helped a little, within noise (one run).**
+  410 starts (370 from the 580k model's own crashes on 4,000 new layouts, plus
+  40 old ones it still failed) against the 500k model's 148, from 580k to 740k:
+  checkpoints averaged about 11% and 1,076 m against 13% and 1,055 m. Its 620k
+  checkpoint scored 6% and 1,103 m, the best single score so far. No clear
+  difference on 130 held-out starts (35 to 37% crashed against 28 to 39%).
 - **The right lane reward made little difference to distance (one run,
   confounded).** This run also lowered the crash reward from -5 to -2. Without
   the lane reward, from the 580k 10% exploration model: 16% and 1,055 m at 660k, a dip while it
@@ -149,16 +162,14 @@ Ranked by what each could gain for its cost. Training runs at about 250 steps a
 second, so 80k steps take about 5 minutes, and a 200-episode score about a
 minute.
 
-1. **The crash penalty, done cleanly.** -5 came in by accident with pre-crash
-   starts, and two runs that went back to -2 crashed more. To separate the two,
-   resume the 500k `model.zip` (trained at -2) for 80k steps at -5 with no
-   pre-crash starts, against pre-crash starts at -2.
-2. **10% exploration without pre-crash starts (about 5 minutes).** Resume the
-   500k `model.zip` for 80k steps at 10% exploration and -5 crash, to match
-   the pre-crash runs, with normal starts only.
-   Crashes fell from about 17% to 12% only once exploration rose alongside
-   pre-crash starts; exploration was never raised on its own. This shows which
-   change did the work, and whether the recipe needs pre-crash starts at all.
+1. **Snapshot pre-crash starts (speed, no result change).** Replaying each
+   start's lead-up makes pre-crash training 34% slower (measured: 195 against
+   296 steps a second; replaying then discarding the start was just as slow).
+   Saving the simulator at each start point instead would remove that.
+2. **Pre-crash starts at -2 crash.** Exploration and -5 alone didn't cut
+   crashes, but pre-crash starts have only been tried at -5. Resume the 500k
+   `model.zip` with pre-crash starts and 10% exploration at -2 to see whether
+   -5 is needed alongside them.
 3. **Randomise the lead.** Start 3 to 10 decisions before each crash, not
    always 5. The early crashes (in the first 5 decisions) are the ones the
    model still fails most: 18 of 29 it trained on.
@@ -186,6 +197,7 @@ distance.
 | Run | Distance | Crash rate | Mean speed | Own reward |
 |---|---|---|---|---|
 | `20261211_183530_dqn_740k-fast-penalty2-lr25-precrash30-eps10-seed1-resumed` | 1085 m | 9% | 28.5 m/s | 15.12 / 20 |
+| `precrash30-580k-combined-eps10-crash5/20261214_152649_dqn_740k-fast-penalty5-lr25-precrashcomb30-eps10-seed1-resumed`, `model.zip | 1085 m | 10% | 28.6 m/s | 15.27 / 20 |
 | `20261211_165157_dqn_580k-fast-penalty2-lr25-precrash30-eps20-seed1`, `model.zip | 1082 m | 8% | 28.3 m/s | 14.68 / 20 |
 | `20261211_155100_dqn_580k-fast-penalty2-lr25-precrash30-seed1` (30% from pre-crash starts) | 1080 m | 12% | 28.6 m/s | 14.90 / 20 |
 | `20261211_185233_dqn_740k-fast-penalty2-lr25-precrash30-eps20-seed1-resumed` | 1078 m | 9% | 28.5 m/s | 14.80 / 20 |
@@ -194,7 +206,9 @@ distance.
 | `20261211_164314_dqn_580k-fast-penalty2-lr25-precrash30-eps10-seed1`, `model.zip | 1071 m | 9% | 28.4 m/s | 14.72 / 20 |
 | `20261211_181851_dqn_740k-fast-penalty2-lr25-precrash30-seed1-resumed`, `model.zip | 1070 m | 15% | 28.7 m/s | 14.87 / 20 |
 | `20261211_164314_dqn_580k-fast-penalty2-lr25-precrash30-eps10-seed1` (10% exploration) | 1069 m | 12% | 28.5 m/s | 14.58 / 20 |
+| `precrash30-580k-combined-eps10-crash5/20261214_152649_dqn_740k-fast-penalty5-lr25-precrashcomb30-eps10-seed1-resumed` (410 combined pre-crash starts) | 1068 m | 11% | 28.6 m/s | 14.80 / 20 |
 | `20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed`, `model.zip` | 1065 m | 16% | 28.8 m/s | 15.23 / 20 |
+| `eps10-crash5/20261214_154355_dqn_580k-fast-penalty5-lr25-eps10-seed1-resumed` (10% exploration, -5 crash, no pre-crash starts) | 1065 m | 12% | 28.4 m/s | 14.52 / 20 |
 | `20261214_135117_dqn_760k-fast-penalty2-right0-lr25-precrash30-eps10-seed1-resumed`, `model.zip | 1059 m | 15% | 28.8 m/s | 12.71 / 16 |
 | `20261214_141013_dqn_740k-fast-penalty2-gamma09-lr25-precrash30-eps10-seed1-resumed`, `model.zip | 1057 m | 18% | 28.6 m/s | 14.95 / 20 |
 | `20261214_132731_dqn_660k-fast-penalty2-right0-lr25-precrash30-eps10-seed1-resumed`, `model.zip | 1055 m | 16% | 28.6 m/s | 12.38 / 16 |
@@ -202,6 +216,7 @@ distance.
 | `20261211_183530_dqn_740k-fast-penalty2-lr25-precrash30-eps10-seed1-resumed`, `model.zip | 1052 m | 16% | 28.6 m/s | 14.20 / 20 |
 | `20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed`, `model.zip` | 1043 m | 20% | 28.9 m/s | 15.00 / 20 |
 | `20261210_173610_dqn_340k-fast-penalty2-lr25-seed1-resumed` | 1040 m | 16% | 28.9 m/s | 15.02 / 20 |
+| `eps10-crash5/20261214_154355_dqn_580k-fast-penalty5-lr25-eps10-seed1-resumed`, `model.zip | 1035 m | 17% | 28.5 m/s | 13.91 / 20 |
 | `20261211_185233_dqn_740k-fast-penalty2-lr25-precrash30-eps20-seed1-resumed`, `model.zip | 1034 m | 12% | 27.9 m/s | 13.67 / 20 |
 | `20261214_132731_dqn_660k-fast-penalty2-right0-lr25-precrash30-eps10-seed1-resumed` (no right lane reward) | 1025 m | 21% | 28.8 m/s | 12.14 / 16 |
 | `20261210_172107_dqn_180k-fast-penalty2-lr25-seed1-resumed` | 1002 m | 23% | 28.2 m/s | 13.76 / 20 |
