@@ -113,6 +113,8 @@ scoring noise; "one run" means a single run each, so it could be luck.
   1,057 m) on the 1,000 unseen layouts, against 13% and 1,065 m at 28.7 m/s
   for the same training at 0.4 (`model.zip`: 14%, 1,049 m). The control was no
   better than the model it resumed from, so the extra steps didn't help.
+  At 1.0 it drove no faster (29.1 m/s) and crashed more: 15 to 16% and 1,052
+  to 1,063 m. So the reward's balance isn't what holds distance back.
 - **A falling learning rate made the last step dependable, not better (one
   run).** From the 580k 10% exploration model to 740k on the same starts, with
   the rate falling from 2.5e-4 to 2.5e-5: `model.zip` 11% and 1,068 m on the
