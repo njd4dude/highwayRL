@@ -118,10 +118,11 @@ PRECRASH_HELDOUT = 0.2
 PRECRASH_SPLIT_SEED = 0
 PRECRASH_CONTEXT = 3
 # Mid-training evals pick best_model.zip. 24 episodes misjudged checkpoints by 15
-# to 20 points of crash rate, so they use 48 (a multiple of the 12 envs), half as
-# often, for the same eval time.
-TRAIN_EVAL_EPISODES = 48
-TRAIN_EVAL_STEPS = 5_000
+# to 20 points of crash rate, and 48 still picked badly (a 24% checkpoint once),
+# so since 2026-12-14 they use 204 (17 per env, the 200-layout score's size) a
+# quarter as often, for about the same eval time.
+TRAIN_EVAL_EPISODES = 204
+TRAIN_EVAL_STEPS = 20_000
 
 # --- Saving ---
 # Each run writes runs/<timestamp>_<algo>_<name>/ with best_model.zip (top
@@ -132,7 +133,7 @@ RUNS_FOLDER = "runs"
 RUN_LOG_FILE = "RUN_LOG.md"
 EXPERIMENTS_SUMMARY_FILE = "EXPERIMENTS.md"
 EXPERIMENTS_ARCHIVE_FILE = "EXPERIMENTS_highway_v0.md"  # highway-v0 runs, frozen
-CHECKPOINT_STEPS = 5_000
+CHECKPOINT_STEPS = 20_000  # in step with the mid-training evals
 
 
 def reward_group(env_config: dict) -> str:

@@ -66,7 +66,7 @@ import numpy as np
 
 from evaluate import (
     RECORD_CHOICES, describe, episodes_to_record, load_best, make_envs, make_eval_envs, run_algo, score, trained_env_id,
-    trained_reward,
+    trained_reward, with_snapshots,
 )
 
 MODELS = {"dqn": DQN, "ppo": PPO}
@@ -341,7 +341,7 @@ def train(
 
     hard = json.loads(hard_layouts.read_text(encoding="utf-8")) if hard_layouts else None
     if precrash:  # only the training share: the held-out starts are for testing
-        hard = json.loads(precrash.read_text(encoding="utf-8"))["train"]
+        hard = with_snapshots(json.loads(precrash.read_text(encoding="utf-8"))["train"], precrash)
     env = make_envs(seed, hard, hard_fraction)
     if hard:
         kind = "pre-crash starts" if precrash else "hard layouts"
