@@ -76,7 +76,8 @@ class LayoutEvalCallback(BaseCallback):
     """Scores the model on fixed layouts every `eval_freq` calls and keeps the best one.
 
     It's the same scoring as evaluate.py, on its own set of layouts, so the layouts
-    that pick best_model.zip aren't the ones it's then scored on.
+    that pick best_model.zip aren't the ones it's then scored on. Best means the
+    farthest mean distance, the goal; reward depends on each run's reward settings.
     """
 
     def __init__(self, eval_env, episodes: int, seed: int, eval_freq: int, best_path: Path):
@@ -86,7 +87,7 @@ class LayoutEvalCallback(BaseCallback):
         self.seed = seed
         self.eval_freq = eval_freq
         self.best_path = best_path
-        self.best_reward = -np.inf
+        self.best_distance = -np.inf
 
     def _on_step(self) -> bool:
         if self.n_calls % self.eval_freq:
@@ -96,8 +97,8 @@ class LayoutEvalCallback(BaseCallback):
             self.logger.record(f"eval/{name}", results[name])
         self.logger.record("eval/mean_ep_length", results["mean_steps"])
         self.logger.dump(self.num_timesteps)
-        if results["mean_reward"] > self.best_reward:
-            self.best_reward = results["mean_reward"]
+        if results["mean_distance"] > self.best_distance:
+            self.best_distance = results["mean_distance"]
             self.model.save(self.best_path / "best_model.zip")
         return True
 
