@@ -107,6 +107,12 @@ scoring noise; "one run" means a single run each, so it could be luck.
   no better than the 500k start, against 9 to 12% and 1,049 to 1,071 m with
   them. From the 500k model's 37 held-out pre-crash starts, 49 to 62% crashed
   without, 35 to 43% with.
+- **A higher speed reward traded a little safety for speed, within noise
+  (one run and a control).** 0.6 at full speed instead of 0.4, from the falling
+  learning rate model to 900k: 14% and 1,072 m at 29.1 m/s (`model.zip`: 15%,
+  1,057 m) on the 1,000 unseen layouts, against 13% and 1,065 m at 28.7 m/s
+  for the same training at 0.4 (`model.zip`: 14%, 1,049 m). The control was no
+  better than the model it resumed from, so the extra steps didn't help.
 - **A falling learning rate made the last step dependable, not better (one
   run).** From the 580k 10% exploration model to 740k on the same starts, with
   the rate falling from 2.5e-4 to 2.5e-5: `model.zip` 11% and 1,068 m on the
