@@ -231,7 +231,7 @@ distance.
 
 | Run | Distance | Crash rate | Mean speed | Own reward |
 |---|---|---|---|---|
-| `precrash30-740k-combined-eps10-crash5/20261214_165248_dqn_900k-fast-penalty5-lr25-precrashcomb2-30-eps10-seed1-resumed` | 1119 m | 4% | 28.5 m/s | — |
+| `precrash30-740k-combined-eps10-crash5/20261214_165248_dqn_900k-fast-penalty5-lr25-precrashcomb2-30-eps10-seed1-resumed` | 1119 m | 4% | 28.5 m/s | 15.83 / 20 |
 | `20261211_183530_dqn_740k-fast-penalty2-lr25-precrash30-eps10-seed1-resumed` | 1085 m | 9% | 28.5 m/s | 15.12 / 20 |
 | `precrash30-580k-combined-eps10-crash5/20261214_152649_dqn_740k-fast-penalty5-lr25-precrashcomb30-eps10-seed1-resumed`, `model.zip | 1085 m | 10% | 28.6 m/s | 15.27 / 20 |
 | `20261211_165157_dqn_580k-fast-penalty2-lr25-precrash30-eps20-seed1`, `model.zip | 1082 m | 8% | 28.3 m/s | 14.68 / 20 |
