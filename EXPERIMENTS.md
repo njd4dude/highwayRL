@@ -115,6 +115,10 @@ scoring noise; "one run" means a single run each, so it could be luck.
   639 starts) 11% and 1,067 m with `best_model.zip`, 20% and 1,035 m with
   `model.zip`. Round 1 cut crashes beyond noise; rounds 2 and 3 didn't improve
   on it, and distance moved about 15 m throughout.
+  Rounds 2 and 3 kept only the earlier starts the model still failed, and it
+  then crashed on 24 to 31% of the dropped ones it had handled. Keeping all
+  996 starts in round 3 cut that to 16 to 20%, but scored no better on the
+  1,000 layouts (12%, 1,064 m): fixed starts trade for new crashes elsewhere.
 - **More, fresher pre-crash starts helped a little, within noise (one run).**
   410 starts (370 from the 580k model's own crashes on 4,000 new layouts, plus
   40 old ones it still failed) against the 500k model's 148, from 580k to 740k:
