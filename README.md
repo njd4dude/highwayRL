@@ -108,10 +108,10 @@ curves can then differ from its chain's group name, so check `run.txt`.
   44 steps a second with one math thread per process, against 38 by default, and
   16 envs reached 48. `config.py` sets the one-thread limit.
 - DQN can get worse late in training, so each run keeps `best_model.zip`, the
-  top mid-training eval, beside `model.zip`, the last step. `evaluate.py` and
-  `record_video.py` use the best one. The eval that picks it is only 48
-  episodes on its own layouts, so its score runs a little high: trust the final
-  eval in `run.txt`.
+  mid-training eval with the farthest mean distance, beside `model.zip`, the
+  last step. `evaluate.py` and `record_video.py` use the best one. The eval that
+  picks it plays 204 episodes every 20k steps on its own layouts, so its score
+  runs a little high: score it on the 200 fixed layouts with `evaluate.py`.
 - `crash_rate` counts episodes where the car crashed.
 - Findings and the current ranking are in [EXPERIMENTS.md](EXPERIMENTS.md), and
   every run's details in [RUN_LOG.md](RUN_LOG.md).
