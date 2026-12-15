@@ -162,24 +162,20 @@ Ranked by what each could gain for its cost. Training runs at about 250 steps a
 second, so 80k steps take about 5 minutes, and a 200-episode score about a
 minute.
 
-1. **Snapshot pre-crash starts (speed, no result change).** Replaying each
-   start's lead-up makes pre-crash training 34% slower (measured: 195 against
-   296 steps a second; replaying then discarding the start was just as slow).
-   Saving the simulator at each start point instead would remove that.
-2. **Pre-crash starts at -2 crash.** Exploration and -5 alone didn't cut
+1. **Pre-crash starts at -2 crash.** Exploration and -5 alone didn't cut
    crashes, but pre-crash starts have only been tried at -5. Resume the 500k
    `model.zip` with pre-crash starts and 10% exploration at -2 to see whether
    -5 is needed alongside them.
-3. **Randomise the lead.** Start 3 to 10 decisions before each crash, not
+2. **Randomise the lead.** Start 3 to 10 decisions before each crash, not
    always 5. The early crashes (in the first 5 decisions) are the ones the
    model still fails most: 18 of 29 it trained on.
-4. **Explore more only near crashes.** 20% for the first 5 decisions after a
+3. **Explore more only near crashes.** 20% for the first 5 decisions after a
    pre-crash start takes over, 5% everywhere else. Needs a small DQN subclass
    that sets exploration per env. Shows whether the gain from 10% exploration
    comes from exploring near crashes or everywhere.
-5. **highway-v0's learning rate schedule (about 25 minutes a seed).** 5e-4 to
+4. **highway-v0's learning rate schedule (about 25 minutes a seed).** 5e-4 to
    160k, then 2.5e-4, as highway-v0's best chain used, against the 2.5e-4 chain.
-6. **Heavier traffic at 5 physics frames a second.** 4 lanes and 50 cars, about
+5. **Heavier traffic at 5 physics frames a second.** 4 lanes and 50 cars, about
    2.4 times faster than highway-v0 instead of 9, if results need to carry over
    to highway-v0's traffic.
 
@@ -243,6 +239,26 @@ about 250 on highway-fast-v0.
 One network update on a batch of 32 takes 0.9 ms. On highway-v0 simulation is
 about 95% of training time, so cutting updates barely helps, from 43 to 45 steps
 a second.
+
+### Pre-crash starts
+
+Measured on 2026-12-14: 20k training steps from the 580k 10% exploration model,
+12 envs, 30% of episodes from the 148 pre-crash starts, each setting twice.
+
+| Setting | Steps a second |
+|---|---|
+| No pre-crash starts | 296, 297 |
+| Pre-crash starts, lead-up replayed | 192, 193 |
+| Lead-up replayed, then thrown away (normal episodes) | 195, 197 |
+| Pre-crash starts from saved snapshots (current) | 277, 289 |
+
+Replaying each start's lead-up was the whole slowdown: replaying and then
+starting the layout normally was just as slow, so shorter episodes and extra
+resets cost nothing (a reset is a third of a step). The replay is about 15% more
+simulation, but cost 34% of the time, because the other envs wait while one
+replays. Training now starts each pre-crash episode from a snapshot of the
+simulator at its start point, made once and cached next to the .json. On all
+540 combined starts it played out identically to the replay, step for step.
 
 ### Number of envs
 

@@ -32,7 +32,9 @@ each replay is checked against the score.
 
 import argparse
 import ast
+import hashlib
 import json
+import pickle
 import re
 from datetime import datetime
 from pathlib import Path
@@ -60,11 +62,45 @@ def reset_to(env: gym.Env, start, options=None):
     if not isinstance(start, dict):
         return env.reset(seed=start, options=options)
     obs, info = env.reset(seed=start["layout"], options=options)
+    if "snapshot" in start:  # the simulator as it was after the replay: no replay needed
+        sim = env.unwrapped
+        sim.road, sim.controlled_vehicles, sim.time, sim.steps, sim.done, sim._np_random = pickle.loads(start["snapshot"])
+        return sim.observation_type.observe(), info
     for action in start["actions"][: start["start_step"]]:
         obs, _reward, terminated, truncated, info = env.unwrapped.step(action)
         if terminated or truncated:  # the replay is exact, so this shouldn't happen
             return env.reset(seed=start["layout"], options=options)
     return obs, info
+
+
+def snapshot_after_replay(env: gym.Env, start: dict) -> bytes:
+    """The simulator's state once a pre-crash start's lead-up has been replayed."""
+    reset_to(env, start)
+    sim = env.unwrapped
+    return pickle.dumps((sim.road, sim.controlled_vehicles, sim.time, sim.steps, sim.done, sim._np_random))
+
+
+def with_snapshots(starts: list[dict], precrash: Path) -> list[dict]:
+    """Pre-crash starts that carry a snapshot of the simulator at their start point.
+
+    Training starts these from the snapshot rather than replaying the lead-up,
+    which made pre-crash training a third slower: while one of the parallel envs
+    replays, the others wait. Snapshots are made once and cached next to the
+    .json, for these env settings and this highway-env version.
+    """
+    key = hashlib.sha256(
+        repr((json.dumps(starts), config.ENV_ID, sorted(config.ENV_CONFIG.items()), highway_env.__version__)).encode()
+    ).hexdigest()[:16]
+    cache = precrash.with_name(f"{precrash.stem}.snapshots-{key}.pkl")
+    if cache.is_file():
+        snapshots = pickle.loads(cache.read_bytes())
+    else:
+        print(f"Making snapshots of {len(starts)} pre-crash starts (once, cached in {cache.name})...")
+        env = gym.make(config.ENV_ID, config=config.ENV_CONFIG)
+        snapshots = [snapshot_after_replay(env, start) for start in starts]
+        env.close()
+        cache.write_bytes(pickle.dumps(snapshots))
+    return [{**start, "snapshot": snapshot} for start, snapshot in zip(starts, snapshots)]
 
 
 def precrash_starts(episodes: list[dict], lead: int = config.PRECRASH_LEAD) -> list[dict]:
