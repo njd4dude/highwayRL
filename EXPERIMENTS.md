@@ -46,12 +46,12 @@ from highway-v0 and haven't been retested here.
 | Exploration with pre-crash starts | 10% | Chosen, not proven (2026-12-14): one seed each, 10% and 20% both about 11 to 12% crashes against 17% at 5%; 10% had the best distance. Not checked on more seeds, for time |
 | Scoring | Checkpoint curves on the 200 fixed layouts; final comparisons on 1,000 unseen layouts (seeds 2,000,000 up) | 200 layouts ranked a lucky checkpoint first (2026-12-14) |
 
-To start from the best point rather than from scratch, resume the round 1
-model,
-`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/precrash30-500k-eps10-crash5/20261211_164314_dqn_580k-fast-penalty2-lr25-precrash30-eps10-seed1/model.zip`
-(10% crashes, 1,064 m on the 1,000 unseen layouts, -5 crash, 10% exploration,
-with its replay buffer): it's as good as any later model, and its `model.zip`
-is the last step, so its replay buffer matches it.
+To start from the best point rather than from scratch, resume
+`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/precrash30-500k-lrto2.5-eps10-crash5/20261214_185539_dqn_740k-fast-penalty5-lr25to2.5-precrash30-eps10-seed1-resumed/model.zip`
+(11% crashes, 1,068 m on the 1,000 unseen layouts, -5 crash, 10% exploration,
+with its replay buffer): one round of pre-crash starts with a falling learning
+rate, so its last step is as good as its best. A run resumed from it carries on
+at its final learning rate, 2.5e-5, unless given another.
 A resumed run keeps its parent's reward. To try something else from before
 pre-crash training, resume the 500k `model.zip` (16%, 1,065 m, -2 crash) in
 `base/20261210_183135_dqn_500k-fast-penalty2-lr25-seed1-resumed`.
@@ -107,6 +107,12 @@ scoring noise; "one run" means a single run each, so it could be luck.
   no better than the 500k start, against 9 to 12% and 1,049 to 1,071 m with
   them. From the 500k model's 37 held-out pre-crash starts, 49 to 62% crashed
   without, 35 to 43% with.
+- **A falling learning rate made the last step dependable, not better (one
+  run).** From the 580k 10% exploration model to 740k on the same starts, with
+  the rate falling from 2.5e-4 to 2.5e-5: `model.zip` 11% and 1,068 m on the
+  1,000 unseen layouts, against 16% and 1,041 m at a constant rate, whose
+  `best_model.zip` scored 11% and 1,059 m. No run has beaten about 10 to 11%
+  and 1,065 m there.
 - **Repeating pre-crash rounds didn't add to the first (one run each).** Each
   round collects the latest model's crashes on new layouts, keeps the earlier
   training starts it still fails, and trains 160k steps on them. On the same
@@ -191,9 +197,7 @@ minute.
    pre-crash start takes over, 5% everywhere else. Needs a small DQN subclass
    that sets exploration per env. Shows whether the gain from 10% exploration
    comes from exploring near crashes or everywhere.
-5. **highway-v0's learning rate schedule (about 25 minutes a seed).** 5e-4 to
-   160k, then 2.5e-4, as highway-v0's best chain used, against the 2.5e-4 chain.
-6. **Heavier traffic at 5 physics frames a second.** 4 lanes and 50 cars, about
+5. **Heavier traffic at 5 physics frames a second.** 4 lanes and 50 cars, about
    2.4 times faster than highway-v0 instead of 9, if results need to carry over
    to highway-v0's traffic.
 
@@ -207,10 +211,13 @@ The same 1,000 layouts (seeds 2,000,000 to 2,000,999), 40 s episodes, scored
 | Model | Distance | Crash rate | Mean speed |
 |---|---|---|---|
 | Round 3, 900k (`precrash30-740k-combined-eps10-crash5/20261214_165248_…`), `best_model.zip` | 1067 m | 11% | 28.5 m/s |
+| Falling learning rate, 740k (`precrash30-500k-lrto2.5-eps10-crash5/20261214_185539_…`), `model.zip` | 1068 m | 11% | 28.6 m/s |
 | Round 1, 580k 10% exploration (`20261211_164314_…`), `model.zip` | 1064 m | 10% | 28.5 m/s |
 | Round 1 continued, 740k 10% exploration (`20261211_183530_…`), `best_model.zip` | 1059 m | 11% | 28.5 m/s |
 | Round 2, 740k combined (`20261214_152649_…`), `model.zip` | 1056 m | 14% | 28.7 m/s |
+| Falling learning rate, 740k, `best_model.zip` | 1051 m | 12% | 28.6 m/s |
 | 500k, before pre-crash starts (`base/20261210_183135_…`), `model.zip` | 1051 m | 17% | 29.0 m/s |
+| Round 1 continued, 740k 10% exploration, `model.zip` | 1041 m | 16% | 28.7 m/s |
 | Round 3, 900k, `model.zip` | 1035 m | 20% | 29.1 m/s |
 
 ### Fixed-layout scores

@@ -147,11 +147,14 @@ def _write_run_log(
         "",
         "hyperparameters:",
     ]
+    learning_rate = model.learning_rate
     hyperparameters = {
         **config.ALGORITHMS[algo]["kwargs"],
-        "learning_rate": model.learning_rate,
+        "learning_rate": learning_rate.start if callable(learning_rate) else learning_rate,
         "gamma": model.gamma,
     }
+    if callable(learning_rate):
+        hyperparameters["learning_rate_final"] = learning_rate.final
     if isinstance(model, DQN):
         hyperparameters["exploration_fraction"] = model.exploration_fraction
         hyperparameters["exploration_final_eps"] = model.exploration_final_eps
@@ -175,9 +178,23 @@ def move_in_logs(old: str, new: str) -> None:
                 file.write(new_text)
 
 
+def linear_decay(start: float, final: float, from_progress: float):
+    """A learning rate falling in a straight line from `start` to `final` over this run.
+
+    SB3 passes the share of training left, counted from step 0 even on a resumed
+    run, so `from_progress` is that share at this run's first step.
+    """
+    def schedule(progress_remaining: float) -> float:
+        return final + (start - final) * max(progress_remaining, 0.0) / from_progress
+
+    schedule.start, schedule.final = start, final
+    return schedule
+
+
 # Settings that put a resumed run in a different branch of its chain when they change.
 BRANCH_HYPERPARAMETERS = (
-    "learning_rate", "gamma", "exploration_final_eps", "exploration_fraction", "target_update_interval", "buffer_size",
+    "learning_rate", "learning_rate_final", "gamma", "exploration_final_eps", "exploration_fraction",
+    "target_update_interval", "buffer_size",
 )
 
 
@@ -214,6 +231,7 @@ def _tag(key: str, value) -> str:
     """A short folder-name word for one setting."""
     formats = {
         "learning_rate": lambda v: f"lr{v * 1e5:g}",
+        "learning_rate_final": lambda v: f"lrto{v * 1e5:g}",
         "gamma": lambda v: f"gamma{v:g}".replace("0.", "0"),
         "exploration_final_eps": lambda v: f"eps{v * 100:g}",
         "exploration_fraction": lambda v: f"expfrac{v * 100:g}",
@@ -316,6 +334,7 @@ def train(
     hard_fraction: float = config.HARD_FRACTION,
     precrash: Path | None = None,
     exploration_final_eps: float | None = None,
+    learning_rate_final: float | None = None,
 ) -> Path:
     settings = config.ALGORITHMS[algo]
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -324,10 +343,12 @@ def train(
         source = resume.parent.parent if resume.parent.name == "checkpoints" else resume.parent
         settings_now = run_settings(source)
         settings_now["env_config"] = dict(config.ENV_CONFIG)
+        if "learning_rate_final" in settings_now:  # a decayed parent: carry on at its final rate
+            settings_now["learning_rate"] = settings_now.pop("learning_rate_final")
         chosen = {
             "learning_rate": learning_rate, "gamma": gamma, "exploration_final_eps": exploration_final_eps,
             "exploration_fraction": exploration_fraction, "target_update_interval": target_update_interval,
-            "buffer_size": buffer_size,
+            "buffer_size": buffer_size, "learning_rate_final": learning_rate_final,
         }
         settings_now.update({key: value for key, value in chosen.items() if value is not None})
         starts_file = precrash or hard_layouts
@@ -372,6 +393,16 @@ def train(
         change = f"{change} (resumed from {resume.as_posix()})"
     else:
         model = MODELS[algo](env=env, device="cpu", seed=seed, **{**settings["kwargs"], **overrides})
+    if callable(model.learning_rate) and learning_rate_final is None:  # a decayed parent
+        model.learning_rate = learning_rate or model.learning_rate.final
+        model._setup_lr_schedule()
+    if learning_rate_final is not None:
+        steps = timesteps or settings["timesteps"]
+        start_rate = model.learning_rate.final if callable(model.learning_rate) else model.learning_rate
+        from_progress = steps / (model.num_timesteps + steps) if resume else 1.0
+        model.learning_rate = linear_decay(learning_rate or start_rate, learning_rate_final, from_progress)
+        model._setup_lr_schedule()
+        print(f"Learning rate falls from {model.learning_rate.start:g} to {learning_rate_final:g} over this run")
     model.set_logger(configure(str(run_dir / "tb"), ["stdout", "tensorboard"]))
 
     # These count calls, and each call is one step of every env.
@@ -457,6 +488,12 @@ if __name__ == "__main__":
     parser.add_argument("--algo", choices=config.ALGORITHMS, default="dqn")
     parser.add_argument("--timesteps", type=int, help="Defaults to the algorithm's value in config.py.")
     parser.add_argument("--learning-rate", type=float, help="Defaults to the algorithm's value in config.py.")
+    parser.add_argument(
+        "--learning-rate-final",
+        type=float,
+        help="Lower the learning rate in a straight line over this run, from --learning-rate (or the "
+        "resumed model's) to this, so the model settles. A run resumed from it carries on at this rate.",
+    )
     parser.add_argument("--gamma", type=float, help="Defaults to the algorithm's value in config.py.")
     parser.add_argument(
         "--exploration-fraction",
@@ -543,5 +580,5 @@ if __name__ == "__main__":
         algo, args.timesteps, args.name, args.hypothesis, args.change, args.learning_rate,
         args.resume, args.seed, args.gamma, args.exploration_fraction, args.target_update_interval,
         args.buffer_size, args.record, args.hard_layouts, args.hard_fraction, args.precrash,
-        args.exploration_final_eps,
+        args.exploration_final_eps, args.learning_rate_final,
     )
