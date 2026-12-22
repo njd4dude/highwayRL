@@ -180,6 +180,15 @@ scoring noise; "one run" means a single run each, so it could be luck.
   slower driving in episodes it finished (1,141 m against 1,167 m). The
   planner is only a floor for the best possible distance: the model went
   farther on 11 of the 100 layouts, so a deeper search would do better.
+- **Planning on a simple guess of the future beat the best model (100
+  layouts).** `lookahead.py --predict constant` plans the same way, but in
+  copies where every other car keeps its current speed and heading, so it
+  doesn't know the future. On the same 100 unseen layouts: 6% crashes and
+  1,104 m at 29.2 m/s, against 0% and 1,167 m with perfect foresight and 7% and
+  1,094 m for the best model. All 6 crashes came in the first 10 decisions
+  (at 2, 3, 3, 3, 6 and 10), and its finished episodes averaged 1,167 m, the
+  same as perfect foresight. It and the model crashed on different layouts:
+  only 2 (layouts 0 and 13) of its 6 and the model's 7 were the same.
 - **Letting the car slow below 20 m/s didn't cut crashes (one run).**
   highway-env's car only steps between target speeds 20, 25 and 30 m/s by
   default, so it can't slow for traffic below 20. `--target-speeds 0 5 10 15
