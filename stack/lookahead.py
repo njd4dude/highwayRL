@@ -13,16 +13,17 @@ they will in the real episode. So it shows how far a driver could go on these
 layouts when it knows what traffic will do: a floor for the best possible
 distance, not a realistic driver. A deeper search could do better.
 
-Usage:
-    python -m stack.lookahead                          # layouts 2,000,000 to 2,000,099, depth 3
-    python -m stack.lookahead --episodes 1000 --depth 4
-    python -m stack.lookahead --seed 0 --episodes 200  # the 200 fixed layouts
-    python -m stack.lookahead --predict constant       # guess other cars keep their speed and heading
+Usage (every run needs --hypothesis and --change, as in train.py):
+    python -m stack.lookahead --hypothesis "..." --change "..."   # layouts 2,000,000 to 2,000,099, depth 3
+    python -m stack.lookahead --episodes 1000 --depth 4 ...
+    python -m stack.lookahead --seed 0 --episodes 200 ...  # the 200 fixed layouts
+    python -m stack.lookahead --predict constant ...       # guess other cars keep their speed and heading
 
 Layouts, distance and crash rate are measured the same way as evaluate.py, so the
 scores compare with the models' on the same layouts. Each run makes a folder in
-runs/<env>/lookahead/ (runs/fast_highway/lookahead/ for highway-fast-v0) with every episode's result and actions (to replay as video),
-and adds a line to that folder's eval.txt.
+runs/<env>/lookahead/ (runs/fast_highway/lookahead/ for highway-fast-v0) with every episode's result and actions (to replay as video)
+and an about.txt saying what the run is, why it was made and how it scored, and
+adds a line to that folder's eval.txt.
 """
 import argparse
 import json
@@ -33,6 +34,7 @@ from multiprocessing import Pool
 from pathlib import Path
 
 import config  # first, to limit math threads before numpy loads
+from tools.about import write_about
 
 import gymnasium as gym
 import highway_env
@@ -155,11 +157,14 @@ def main():
     parser.add_argument("--predict", choices=["perfect", "constant"], default="perfect",
                         help="Plan on exact copies (perfect), or guess every other car keeps its speed and heading (constant).")
     parser.add_argument("--workers", type=int, default=config.N_ENVS)
+    parser.add_argument("--hypothesis", required=True, help="Why this run: what it should show. Goes in about.txt.")
+    parser.add_argument("--change", required=True, help="What this run is, or what differs from the last one. Goes in about.txt.")
     args = parser.parse_args()
 
     layouts = list(range(args.seed, args.seed + args.episodes))
     out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "lookahead") / f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_seed{args.seed}_n{args.episodes}"
     out.mkdir(parents=True)
+    write_about(out, args.change, args.hypothesis, more="Running; the result is added when it ends.")
     print(f"Driving {len(layouts)} layouts from {args.seed}, {args.predict} prediction, depth {args.depth}, tail {args.tail}, "
           f"{args.workers} workers -> {out}")
 
@@ -185,6 +190,9 @@ def main():
     with open(out.parent / "eval.txt", "a") as log:
         log.write(f"{datetime.now():%Y-%m-%dT%H:%M}  {out.name}  episodes={len(layouts)}  seed={args.seed}  "
                   f"predict={args.predict}  depth={args.depth}  tail={args.tail}  {summary}  ({time.time() - started:.0f}s)\n")
+    write_about(out, args.change, args.hypothesis,
+                result=f"{crash_rate:.0%} crashes, {distance.mean():,.0f} m, {mean_speed:.1f} m/s "
+                       f"({len(layouts)} layouts from {args.seed:,})")
 
 
 if __name__ == "__main__":

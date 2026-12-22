@@ -64,6 +64,7 @@ from stable_baselines3.common.logger import configure
 from stable_baselines3.common.buffers import ReplayBuffer
 from stable_baselines3.common.save_util import load_from_pkl
 from rl.demos import DemoDQN, load_corrections
+from tools.about import about_from_log, write_about
 import numpy as np
 
 from rl.evaluate import (
@@ -386,6 +387,7 @@ def train(
     folder, resume = _run_folder(resume, settings_now)
     run_dir = folder / f"{stamp}_{algo}_{name}"
     run_dir.mkdir(parents=True)
+    write_about(run_dir, change, hypothesis, more="Training; the result is added when it ends.")
     print(f"Run folder: {run_dir}")
 
     hard = json.loads(hard_layouts.read_text(encoding="utf-8")) if hard_layouts else None
@@ -485,6 +487,7 @@ def train(
         hard_note = f"{len(hard)} {kind} from {(precrash or hard_layouts).as_posix()}, {hard_fraction:.0%} of episodes"
     _write_run_log(run_dir, model, algo, seconds, results, hypothesis, change, seed, hard_note, teacher_note)
     _add_experiment(run_dir, results, hypothesis, change)
+    about_from_log(run_dir)
     print(f"Saved models to {run_dir}")
     return run_dir
 
