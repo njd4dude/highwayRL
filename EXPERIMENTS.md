@@ -169,6 +169,17 @@ scoring noise; "one run" means a single run each, so it could be luck.
   traffic, not how a model would do on highway-v0. Its observation's y scale
   was fixed to the 3-lane ±12 m for this; with highway-env's default 4-lane
   scale it crashed 52%.
+- **A planner that sees the future drove 1,167 m with no crashes (100
+  layouts).** `lookahead.py` copies the simulator before each decision, tries
+  every 3-move sequence (each checked 2 more decisions by holding the lane or
+  braking), and drives the first move of the farthest one that doesn't crash.
+  On the first 100 unseen layouts (seeds 2,000,000 to 2,000,099): 0% crashes,
+  29.2 m/s, 1,167 m. The best model (round 1, 580k, `model.zip`) scored 7% and
+  1,094 m at 28.5 m/s on the same 100, easier than the full 1,000 for it (10%,
+  1,064 m). Of the 73 m gap, 48 m came from its 7 crashes and 25 m from
+  slower driving in episodes it finished (1,141 m against 1,167 m). The
+  planner is only a floor for the best possible distance: the model went
+  farther on 11 of the 100 layouts, so a deeper search would do better.
 
 **Carried over from highway-v0, not yet retested here**
 
@@ -188,18 +199,6 @@ scoring noise; "one run" means a single run each, so it could be luck.
 - **Fewer cars is the biggest speedup, then fewer physics frames** (see Which
   changes make highway-fast-v0 fast). 12 envs is close to the best on this
   8-core machine: 16 is 8 to 15% faster, 20 is slower.
-
-- **A planner that sees the future drove 1,167 m with no crashes (100
-  layouts).** `lookahead.py` copies the simulator before each decision, tries
-  every 3-move sequence (each checked 2 more decisions by holding the lane or
-  braking), and drives the first move of the farthest one that doesn't crash.
-  On the first 100 unseen layouts (seeds 2,000,000 to 2,000,099): 0% crashes,
-  29.2 m/s, 1,167 m. The best model (round 1, 580k, `model.zip`) scored 7% and
-  1,094 m at 28.5 m/s on the same 100, easier than the full 1,000 for it (10%,
-  1,064 m). Of the 73 m gap, 48 m came from its 7 crashes and 25 m from
-  slower driving in episodes it finished (1,141 m against 1,167 m). The
-  planner is only a floor for the best possible distance: the model went
-  farther on 11 of the 100 layouts, so a deeper search would do better.
 
 ## Next experiments, ranked
 
