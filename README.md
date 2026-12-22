@@ -82,11 +82,11 @@ them: `runs/fast_highway/` for highway-fast-v0 (the env since 2026-12-10) and
 holds the planner's results, and `runs/highway_v0/baselines/` the random-agent
 video and fixed-action scores.
 Inside an env, runs are grouped by the reward they trained with, so the reward
-curves in one group compare fairly: `tensorboard --logdir runs/fast_highway/raw_crash2`
-shows every run with no normalizing and a -2 crash penalty. The name lists normalizing (`norm` or
-`raw`), the crash penalty, then any other change, such as `speed2`, `right0` or
+curves in one group compare fairly: `tensorboard --logdir runs/fast_highway/crash2`
+shows every run with no normalizing and a -2 crash penalty. The name starts with `norm_` if the
+reward is normalized (left out if it isn't), then the crash penalty, then any other change, such as `speed2`, `right0` or
 `2hz`. Inside a group, folders ending in `_chain` hold a run and its `--resume`
-continuations, so `tensorboard --logdir runs/highway_v0/raw_crash2/penalty2_chain` shows one
+continuations, so `tensorboard --logdir runs/highway_v0/crash2/penalty2_chain` shows one
 line of training from step 0. Newer chains are split by settings: `base/` holds
 runs with the chain's first settings, and a resumed run that changes any (such
 as exploration, gamma, the reward or pre-crash starts) goes in a folder named
