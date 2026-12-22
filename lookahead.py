@@ -8,7 +8,7 @@ horizon planning). Each finished sequence is then checked `--tail` decisions
 further by holding the lane, braking if that crashes, so a plan that only
 crashes just past the horizon still counts as a crash.
 
-The copies give the exact future: the other cars react to its moves exactly as
+With --predict perfect (the default) the copies give the exact future: the other cars react to its moves exactly as
 they will in the real episode. So it shows how far a driver could go on these
 layouts when it knows what traffic will do: a floor for the best possible
 distance, not a realistic driver. A deeper search could do better.
@@ -17,6 +17,7 @@ Usage:
     python lookahead.py                          # layouts 2,000,000 to 2,000,099, depth 3
     python lookahead.py --episodes 1000 --depth 4
     python lookahead.py --seed 0 --episodes 200  # the 200 fixed layouts
+    python lookahead.py --predict constant       # guess other cars keep their speed and heading
 
 Layouts, distance and crash rate are measured the same way as evaluate.py, so the
 scores compare with the models' on the same layouts. Each run makes a folder in
@@ -36,6 +37,7 @@ import config  # first, to limit math threads before numpy loads
 import gymnasium as gym
 import highway_env
 import numpy as np
+from highway_env.vehicle.kinematics import Vehicle
 
 gym.register_envs(highway_env)
 
@@ -105,9 +107,26 @@ def plan(sim, state: bytes, depth: int, tail: int) -> tuple[float, int | None]:
     return best, best_action
 
 
-def drive(args: tuple[int, int, int]) -> dict:
+def imagine(sim, state: bytes, predict: str) -> bytes:
+    """The world the planner searches: the real one, or a guess at it.
+
+    "perfect" plans on exact copies, so it knows what traffic will do. "constant"
+    plans on a copy where every other car keeps its current speed and heading, the
+    simplest prediction a real car could make: no braking, no reacting to us.
+    """
+    if predict == "perfect":
+        return state
+    load(sim, state)
+    for vehicle in sim.road.vehicles:
+        if vehicle is not sim.vehicle:
+            vehicle.__class__ = Vehicle  # no driver: it just keeps going
+            vehicle.action = {"steering": 0, "acceleration": 0}
+    return save(sim)
+
+
+def drive(args: tuple[int, int, int, str]) -> dict:
     """Drive one layout with the planner. Returns the same fields evaluate.py does."""
-    layout, depth, tail = args
+    layout, depth, tail, predict = args
     env = get_env()
     env.reset(seed=layout)
     sim = env.unwrapped
@@ -115,7 +134,7 @@ def drive(args: tuple[int, int, int]) -> dict:
     distance, steps, crashed, actions = 0.0, 0, False, []
     while True:
         state = save(sim)
-        _value, action = plan(sim, state, depth, tail)
+        _value, action = plan(sim, imagine(sim, state, predict), depth, tail)
         load(sim, state)
         metres, crashed, over = step(sim, action)
         distance += metres
@@ -133,18 +152,21 @@ def main():
     parser.add_argument("--seed", type=int, default=2_000_000, help="First layout (the unseen-layout set by default).")
     parser.add_argument("--depth", type=int, default=3, help="Decisions planned ahead.")
     parser.add_argument("--tail", type=int, default=2, help="Decisions each plan is checked past its end.")
+    parser.add_argument("--predict", choices=["perfect", "constant"], default="perfect",
+                        help="Plan on exact copies (perfect), or guess every other car keeps its speed and heading (constant).")
     parser.add_argument("--workers", type=int, default=config.N_ENVS)
     args = parser.parse_args()
 
     layouts = list(range(args.seed, args.seed + args.episodes))
-    out = Path("runs/lookahead") / f"{datetime.now():%Y%m%d_%H%M%S}_depth{args.depth}_tail{args.tail}_seed{args.seed}_n{args.episodes}"
+    out = Path("runs/lookahead") / f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_seed{args.seed}_n{args.episodes}"
     out.mkdir(parents=True)
-    print(f"Driving {len(layouts)} layouts from {args.seed}, depth {args.depth}, tail {args.tail}, {args.workers} workers -> {out}")
+    print(f"Driving {len(layouts)} layouts from {args.seed}, {args.predict} prediction, depth {args.depth}, tail {args.tail}, "
+          f"{args.workers} workers -> {out}")
 
     started = time.time()
     results = []
     with Pool(args.workers) as pool:
-        for i, result in enumerate(pool.imap(drive, [(layout, args.depth, args.tail) for layout in layouts]), 1):
+        for i, result in enumerate(pool.imap(drive, [(layout, args.depth, args.tail, args.predict) for layout in layouts]), 1):
             results.append(result)
             if i % max(1, len(layouts) // 20) == 0 or i == len(layouts):
                 crash_rate = np.mean([r["crashed"] for r in results])
@@ -162,7 +184,7 @@ def main():
                                                       summary=summary, episodes=results), indent=1))
     with open(out.parent / "eval.txt", "a") as log:
         log.write(f"{datetime.now():%Y-%m-%dT%H:%M}  {out.name}  episodes={len(layouts)}  seed={args.seed}  "
-                  f"depth={args.depth}  tail={args.tail}  {summary}  ({time.time() - started:.0f}s)\n")
+                  f"predict={args.predict}  depth={args.depth}  tail={args.tail}  {summary}  ({time.time() - started:.0f}s)\n")
 
 
 if __name__ == "__main__":
