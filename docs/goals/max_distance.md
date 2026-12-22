@@ -16,18 +16,26 @@ scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
 
 ## Where we are
 
-| Driver | First 100 unseen | All 1,000 unseen |
+| Driver | First 200 unseen | All 1,000 unseen |
 |---|---|---|
-| Planner with perfect prediction (`stack/lookahead.py`) | 0%, 1,167 m, 29.2 m/s | not run yet |
-| Planner with constant-velocity prediction (`--predict constant-velocity`) | 6%, 1,104 m, 29.2 m/s | not run yet |
-| Top RL model: DQN after pre-crash starts (round 3, 900k, `best_model.zip`) | 12%, 1,073 m, 28.6 m/s | 11%, 1,067 m, 28.5 m/s |
-| RL, round 1 (580k, `model.zip`) | 7%, 1,094 m, 28.5 m/s | 10%, 1,064 m, 28.5 m/s |
+| Planner with perfect prediction (`stack/lookahead.py`) | 0.5% (1 crash), 1,162 m, 29.1 m/s | not run |
+| Planner with constant-velocity prediction (`--predict constant-velocity`) | 5.5% (11 crashes), 1,112 m, 29.1 m/s | not run |
+| Top RL model: DQN after pre-crash starts (round 3, 900k, `best_model.zip`) | 12%, 1,077 m, 28.6 m/s | 11%, 1,067 m, 28.5 m/s |
+| RL, round 1 (580k, `model.zip`) | 10%, 1,076 m, 28.4 m/s | 10%, 1,064 m, 28.5 m/s |
 
-Each cell is crash rate, mean distance and mean speed. The two RL models are
-level on the 1,000, but on the first 100 round 1 did much better, which shows how
-much 100 layouts can vary (a crash rate there is good to about ±6 points). The
-planners were first compared with round 1, the more favourable of the two.
-Scoring them on all 1,000 will settle the comparison.
+Each cell is crash rate, mean distance and mean speed, on the first 200 unseen
+layouts (seeds 2,000,000 to 2,000,199), where a crash rate is good to about ±4
+to 5 points. The planners are too slow to score on all 1,000 (about 3 hours
+together), so the 200 compare every driver on the same layouts. The two RL
+models are level on both. On the first 100 alone, round 1 looked much better
+(7% against 12%), which shows how much 100 layouts can vary.
+
+The constant-velocity planner has about half the RL models' crashes and goes
+about 35 m farther. 9 of its 11 crashes came in the first 10 decisions.
+
+Every driver here uses highway-env's default controls: 5 moves (`LANE_LEFT`,
+`IDLE`, `LANE_RIGHT`, `FASTER`, `SLOWER`), target speeds of 20, 25 and 30 m/s,
+and 1 decision a second. The results hold for those controls only.
 
 ## What's been tried
 
@@ -44,8 +52,8 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
 | Gamma 0.9 instead of 0.8 | Looked worse | Confounded with a crash reward change |
 | Target speeds down to 0 m/s instead of 20 | 16%, 1,044 m | Used the low speeds, crashed as often |
 | 2 decisions a second instead of 1 | 16%, 1,069 m | About level |
-| Planner, perfect prediction | 0%, 1,167 m (first 100) | The bar: what knowing the future is worth |
-| Planner, constant-velocity prediction | 6%, 1,104 m (first 100) | Beats RL with no learning. All 6 crashes came in the first 10 decisions and are prediction failures |
+| Planner, perfect prediction | 0.5%, 1,162 m (first 200) | The bar: what knowing the future is worth |
+| Planner, constant-velocity prediction | 5.5%, 1,112 m (first 200) | Beats RL with no learning. 9 of 11 crashes came in the first 10 decisions; on the first 100, perfect prediction avoided every one, so they're prediction failures |
 | Crash corrections by keyboard, trained with DQfD's margin loss (`rl/correct_crashes.py`, `rl/demos.py`) | Not run yet | 9 crashes corrected so far |
 
 ## What holds distance back now

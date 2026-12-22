@@ -11,18 +11,19 @@ practice matter more here than the best score, which is the
 
 ## Where we are (2026-12-22)
 
-On the first 100 unseen layouts (seeds 2,000,000 to 2,000,099):
+On the first 200 unseen layouts (seeds 2,000,000 to 2,000,199):
 
 | Driver | Knows the future? | Learning? | Crashes | Distance |
 |---|---|---|---|---|
-| `stack/lookahead.py`, perfect foresight | yes (exact simulator copies) | no | 0% | 1,167 m |
-| `stack/lookahead.py --predict constant-velocity` | no: every other car keeps its speed and heading | no | 6% | 1,104 m |
-| RL, round 1 (580k, `model.zip`) | no | yes (DQN) | 7% | 1,094 m |
-| Top RL model on the 1,000 unseen layouts (round 3, 900k, `best_model.zip`) | no | yes (DQN) | 12% | 1,073 m |
+| `stack/lookahead.py`, perfect foresight | yes (exact simulator copies) | no | 0.5% | 1,162 m |
+| `stack/lookahead.py --predict constant-velocity` | no: every other car keeps its speed and heading | no | 5.5% | 1,112 m |
+| Top RL model on the 1,000 unseen layouts (round 3, 900k, `best_model.zip`) | no | yes (DQN) | 12% | 1,077 m |
+| RL, round 1 (580k, `model.zip`) | no | yes (DQN) | 10% | 1,076 m |
 
-All 6 constant-velocity crashes came in the first 10 decisions, when traffic
-is still bunching and braking. With perfect prediction the same planner didn't
-crash, so those 6 are prediction failures, not planning failures. That swap
+9 of the 11 constant-velocity crashes came in the first 10 decisions, when
+traffic is still bunching and braking. On the first 100 layouts, perfect
+prediction didn't crash where it did, so those are prediction failures, not
+planning failures. That swap
 is the first piece of module-by-module debugging below.
 
 The planner still knows every car's exact position and speed, even far away.

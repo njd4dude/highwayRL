@@ -192,6 +192,15 @@ scoring noise; "one run" means a single run each, so it could be luck.
   (at 2, 3, 3, 3, 6 and 10), and its finished episodes averaged 1,167 m, the
   same as perfect foresight. It and the model crashed on different layouts:
   only 2 (layouts 0 and 13) of its 6 and the model's 7 were the same.
+- **On 200 layouts the planners held their lead (2026-12-22).** On the first
+  200 unseen layouts (seeds 2,000,000 to 2,000,199): perfect prediction 0.5% (1
+  crash, at decision 12 on layout 2,000,199) and 1,162 m, constant-velocity
+  prediction 5.5% (11 crashes) and 1,112 m, both at 29.1 m/s. The RL models on the
+  same 200: round 3's 900k `best_model.zip` 12% and 1,077 m, round 1's 580k
+  `model.zip` 10% and 1,076 m. 9 of the 11 constant-velocity crashes came in the
+  first 10 decisions (at 2, 2, 2, 3, 3, 3, 3, 6 and 10), the others at 12 and 35.
+  All drivers here use the default 5 moves, target speeds 20, 25 and 30 m/s and
+  1 decision a second.
 - **Letting the car slow below 20 m/s didn't cut crashes (one run).**
   highway-env's car only steps between target speeds 20, 25 and 30 m/s by
   default, so it can't slow for traffic below 20. `--target-speeds 0 5 10 15
