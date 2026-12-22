@@ -5,8 +5,8 @@ lookahead.py run on the same layout, then puts the two videos side by side. The
 planner's video stops a few decisions after the point where the model crashed, so
 the pair ends together. Saves one video per layout and all.mp4 with them back to
 back, in the lookahead run's folder:
-    python -m stack.compare_lookahead runs/<run> runs/lookahead/<lookahead run>
-    python -m stack.compare_lookahead runs/<run> runs/lookahead/<lookahead run> --model runs/<run>/model.zip
+    python -m stack.compare_lookahead runs/<run> runs/fast_highway/lookahead/<lookahead run>
+    python -m stack.compare_lookahead runs/<run> runs/fast_highway/lookahead/<lookahead run> --model runs/<run>/model.zip
 
 Both sides show the usual panel of what the model sees. The planner doesn't use
 it: it plans on copies of the simulator (see lookahead.py).
