@@ -125,27 +125,29 @@ TRAIN_EVAL_EPISODES = 204
 TRAIN_EVAL_STEPS = 20_000
 
 # --- Saving ---
-# Each run writes runs/<timestamp>_<algo>_<name>/ with best_model.zip (top
-# mid-training eval), model.zip (the last step), run.txt, TensorBoard logs under
-# tb/, and later eval.txt and videos/. runs/ is gitignored, so RUN_LOG.md keeps
-# the tracked record of what each run tested, and EXPERIMENTS.md summarizes it.
+# Each run writes runs/<env>/<reward group>/<timestamp>_<algo>_<name>/ with
+# best_model.zip (top mid-training eval), model.zip (the last step), run.txt,
+# TensorBoard logs under tb/, and later eval.txt and videos/. runs/ is gitignored,
+# so docs/RUN_LOG.md keeps the tracked record of what each run tested, and
+# docs/EXPERIMENTS.md summarizes it.
 RUNS_FOLDER = "runs"
-RUN_LOG_FILE = "RUN_LOG.md"
-EXPERIMENTS_SUMMARY_FILE = "EXPERIMENTS.md"
-EXPERIMENTS_ARCHIVE_FILE = "EXPERIMENTS_highway_v0.md"  # highway-v0 runs, frozen
+ENV_FOLDERS = {"highway-v0": "highway_v0", "highway-fast-v0": "fast_highway"}  # under runs/
+RUN_LOG_FILE = "docs/RUN_LOG.md"
+EXPERIMENTS_SUMMARY_FILE = "docs/EXPERIMENTS.md"
+EXPERIMENTS_ARCHIVE_FILE = "docs/EXPERIMENTS_highway_v0.md"  # highway-v0 runs, frozen
 CHECKPOINT_STEPS = 20_000  # in step with the mid-training evals
 
 
 def reward_group(env_config: dict) -> str:
-    """Folder name for runs whose rewards compare: normalizing, then each change.
+    """Folder for runs whose rewards compare, under runs/: the env, then the reward.
 
-    Reward curves only compare between runs with the same reward and decisions a
-    second, so those set the group: {} is norm_crash1, and no normalizing with a
+    Each env has its own folder (ENV_FOLDERS), since highway-fast-v0's scores don't
+    compare with highway-v0's. Inside it, reward curves only compare between runs
+    with the same reward and decisions a second, so those set the group:
+    normalizing, then each change. {} is norm_crash1, and no normalizing with a
     -2 crash is raw_crash2. The observation doesn't change the reward, so it's left out.
-    highway-fast-v0 runs start with fast_, since its scores don't compare with highway-v0's.
     """
-    parts = ["fast"] if ENV_ID == "highway-fast-v0" else []
-    parts += ["norm" if env_config.get("normalize_reward", True) else "raw"]
+    parts = ["norm" if env_config.get("normalize_reward", True) else "raw"]
     parts.append(f"crash{abs(env_config.get('collision_reward', -1)):g}")
     if env_config.get("high_speed_reward", 0.4) != 0.4:
         parts.append(f"speed{env_config['high_speed_reward']:g}")
@@ -153,7 +155,7 @@ def reward_group(env_config: dict) -> str:
         parts.append(f"right{env_config['right_lane_reward']:g}")
     if env_config.get("policy_frequency", 1) != 1:
         parts.append(f"{env_config['policy_frequency']}hz")
-    return "_".join(parts)
+    return f"{ENV_FOLDERS[ENV_ID]}/{'_'.join(parts)}"
 
 
 # What differs per algorithm. PPO takes far more steps, so it evals less often.

@@ -30,22 +30,25 @@ venv\Scripts\activate
 pip install -r requirements-lock.txt   # or requirements.txt for the latest versions
 ```
 
-Run commands from the repo's top folder.
+Run commands from the repo's top folder. Scripts live in packages, so they run
+with `python -m`, such as `python -m rl.train` for `rl/train.py`.
 
 ## Usage
 
 ```bash
-python try_env.py           # random actions, saves a video to runs/baselines/
-python try_env.py --watch   # same, in a window
+python -m tools.try_env           # random actions, saves a video to runs/baselines/
+python -m tools.try_env --watch   # same, in a window
 
 # train DQN, or PPO with --algo ppo
-python train.py --name penalty10 --hypothesis "Fewer crashes" --change "Crash penalty -10"
+python -m rl.train --name penalty10 --hypothesis "Fewer crashes" --change "Crash penalty -10"
 # continue a saved model for 60,000 more steps, in a new run folder
-python train.py --resume runs/<run>/model.zip --timesteps 60000 --name ... --hypothesis ... --change ...
-python evaluate.py          # score the newest run on the reward it trained with
-python evaluate.py                    # score, then save videos of the crashes and 3 finished episodes, with what the model saw and DQN's Q-values
-python evaluate.py --record all       # videos of every scored episode (or crashes, or none)
-python record_video.py --watch        # watch the newest run live in a window
+python -m rl.train --resume runs/<run>/model.zip --timesteps 60000 --name ... --hypothesis ... --change ...
+python -m rl.evaluate                    # score the newest run on the reward it trained with, then save videos of the crashes and 3 finished episodes, with what the model saw and DQN's Q-values
+python -m rl.evaluate --record all       # videos of every scored episode (or crashes, or none)
+python -m rl.record_video --watch        # watch the newest run live in a window
+
+python -m stack.lookahead                     # the planner on 100 unseen layouts, perfect foresight
+python -m stack.lookahead --predict constant  # guessing other cars keep their speed and heading
 
 tensorboard --logdir runs   # watch training
 ```
@@ -55,15 +58,15 @@ compare across rewards, unlike `eval/mean_reward`.
 
 ## Experiments
 
-Every run tests one idea. `train.py` requires a name, hypothesis and change,
-and adds an entry to [RUN_LOG.md](RUN_LOG.md); fill in its conclusion after
+Every run tests one idea. `rl/train.py` requires a name, hypothesis and change,
+and adds an entry to [docs/RUN_LOG.md](docs/RUN_LOG.md); fill in its conclusion after
 looking at the results, and update the findings and ranking in
-[EXPERIMENTS.md](EXPERIMENTS.md). Both are tracked by git, while `runs/` isn't.
+[docs/EXPERIMENTS.md](docs/EXPERIMENTS.md). Both are tracked by git, while `runs/` isn't.
 
 Everything from a run stays in its folder:
 
 ```
-runs/<reward group>/<timestamp>_<algo>_<name>/
+runs/<env>/<reward group>/<timestamp>_<algo>_<name>/
     run.txt             hypothesis, change, settings, final eval
     eval.txt            every evaluate.py score
     videos/             replays
@@ -73,34 +76,49 @@ runs/<reward group>/<timestamp>_<algo>_<name>/
     tb/, checkpoints/
 ```
 
-`runs/baselines/` holds the random-agent video and fixed-action scores.
-Runs are grouped by the reward they trained with, so the reward curves in one
-group compare fairly: `tensorboard --logdir runs/raw_crash2` shows every run with
-no normalizing and a -2 crash penalty. The name lists normalizing (`norm` or
+`runs/baselines/` holds the random-agent video and fixed-action scores, and
+`runs/lookahead/` the planner's results. Trained runs are split first by env,
+since scores don't compare between them: `runs/fast_highway/` for highway-fast-v0
+(the env since 2026-12-10) and `runs/highway_v0/` for the earlier highway-v0 runs.
+Inside an env, runs are grouped by the reward they trained with, so the reward
+curves in one group compare fairly: `tensorboard --logdir runs/fast_highway/raw_crash2`
+shows every run with no normalizing and a -2 crash penalty. The name lists normalizing (`norm` or
 `raw`), the crash penalty, then any other change, such as `speed2`, `right0` or
 `2hz`. Inside a group, folders ending in `_chain` hold a run and its `--resume`
-continuations, so `tensorboard --logdir runs/raw_crash2/penalty2_chain` shows one
+continuations, so `tensorboard --logdir runs/highway_v0/raw_crash2/penalty2_chain` shows one
 line of training from step 0. Newer chains are split by settings: `base/` holds
 runs with the chain's first settings, and a resumed run that changes any (such
 as exploration, gamma, the reward or pre-crash starts) goes in a folder named
 by what differs from `base/`, such as `precrash30-500k-eps10-crash5/`. A resumed
 run keeps its parent's reward unless an option changes it. A run's own reward
 curves can then differ from its chain's group name, so check `run.txt`.
-`train.py` puts each new run in the right place itself. Crash rate, speed and distance curves compare across every group.
+`rl/train.py` puts each new run in the right place itself. Crash rate, speed and
+distance curves compare across every group of the same env.
 
 ## Files
 
-| File              | Purpose                                                  |
-|-------------------|----------------------------------------------------------|
-| `config.py`       | All settings: env id, DQN and PPO hyperparameters, eval and video |
-| `EXPERIMENTS.md`  | Best model, findings, open questions and the ranking     |
-| `EXPERIMENTS_highway_v0.md` | The same for the highway-v0 runs before 2026-12-10, frozen |
-| `RUN_LOG.md`      | Hypothesis, change, result and conclusion of every run   |
-| `train.py`        | Trains DQN or PPO, keeping the best-scoring model under `runs/` |
-| `evaluate.py`     | Scores a run: reward, steps survived, crash rate         |
-| `record_video.py` | Draws the videos for `--record`, and `--watch` shows a run live |
-| `compare_videos.py` | Plays two models' pre-crash videos side by side, per start and all in one |
-| `try_env.py`      | Plays random actions, to check the install               |
+| File | Purpose |
+|---|---|
+| `README.md` | This page |
+| `ROADMAP.md` | Plan for building the driver like a real autonomous vehicle stack |
+| `config.py` | All settings: env id, DQN and PPO hyperparameters, eval and video |
+| **`rl/`** | **Reinforcement learning** |
+| `rl/train.py` | Trains DQN or PPO, keeping the best-scoring model under `runs/` |
+| `rl/evaluate.py` | Scores a run: distance, speed, crash rate, reward |
+| `rl/record_video.py` | Draws the videos for `--record`, and `--watch` shows a run live |
+| `rl/correct_crashes.py` | Correct a model's crashes by keyboard, saving the moves as demonstrations |
+| `rl/demos.py` | Trains on rewards plus those corrections (DQfD margin loss) |
+| **`stack/`** | **The driving stack from the roadmap** |
+| `stack/lookahead.py` | The planner: tries every 3-move sequence (`--predict perfect` or `constant`) |
+| `stack/compare_lookahead.py` | A model and the planner side by side on the model's crashes |
+| **`tools/`** | **Helpers** |
+| `tools/compare_videos.py` | Plays two models' pre-crash videos side by side, per start and all in one |
+| `tools/try_env.py` | Plays random actions, to check the install |
+| **`docs/`** | **Results** |
+| `docs/EXPERIMENTS.md` | Best model, findings, open questions and the ranking |
+| `docs/EXPERIMENTS_highway_v0.md` | The same for the highway-v0 runs before 2026-12-10, frozen |
+| `docs/PRECRASH_STARTS.md` | Write-up of training from pre-crash starts |
+| `docs/RUN_LOG.md` | Hypothesis, change, result and conclusion of every run |
 
 ## Notes
 
@@ -113,8 +131,8 @@ curves can then differ from its chain's group name, so check `run.txt`.
   picks it plays 204 episodes every 20k steps on its own layouts, so its score
   runs a little high: score it on the 200 fixed layouts with `evaluate.py`.
 - `crash_rate` counts episodes where the car crashed.
-- Findings and the current ranking are in [EXPERIMENTS.md](EXPERIMENTS.md), and
-  every run's details in [RUN_LOG.md](RUN_LOG.md).
+- Findings and the current ranking are in [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md), and
+  every run's details in [docs/RUN_LOG.md](docs/RUN_LOG.md).
 - Fixed-action baselines over 200 episodes, with the default reward: always `SLOWER` scores 28.09 with
   0% crashes, always `IDLE` 16.06 with 94%, always `FASTER` 8.86 with 100%. A
   model has to beat 28.09 to be driving better than crawling along.

@@ -93,7 +93,7 @@ with no lead-up. 29 are in the training set and 7 are held out.
 | Reward | no normalizing, -5 crash (the 500k model trained at -2; see the correction) |
 | Seed | 1 |
 
-Run folder: `runs/fast_raw_crash2/fast-penalty2-lr25-seed1_chain/precrash30-500k-crash5/20261211_155100_dqn_580k-fast-penalty2-lr25-precrash30-seed1`
+Run folder: `runs/fast_highway/raw_crash2/fast-penalty2-lr25-seed1_chain/precrash30-500k-crash5/20261211_155100_dqn_580k-fast-penalty2-lr25-precrash30-seed1`
 
 ## Results
 

@@ -1,7 +1,7 @@
 """Train a DQN or PPO agent on highway-v0.
 
 Every run says what it tests, with all three of these:
-    python train.py --name penalty10 --hypothesis "Fewer crashes" --change "Crash penalty -10"
+    python -m rl.train --name penalty10 --hypothesis "Fewer crashes" --change "Crash penalty -10"
 
 Also takes `--algo ppo` for PPO, `--timesteps 50000` for a chosen length,
 `--learning-rate 1e-4` or `--gamma 0.9` to override config.py, `--exploration-fraction 0.3`
@@ -19,7 +19,7 @@ luck. When the run ends, it records videos of the final score's crashes and its
 first 3 finished episodes; `--record crashes`, `all` or `none` change that.
 
 To continue from a saved model, in a new run folder:
-    python train.py --resume runs/<run>/model.zip --timesteps 60000 --name ...
+    python -m rl.train --resume runs/<run>/model.zip --timesteps 60000 --name ...
 
 `--resume` also takes a file from a run's `checkpoints/`. `--timesteps` then means
 additional steps, and the model keeps its saved learning rate unless you pass one.
@@ -29,10 +29,11 @@ settings (config.py's ENV_CONFIG is only for new runs); options such as
 `replay_buffer.pkl` when resuming from its `model.zip`. Other files, and runs from
 before that was saved, start with an empty buffer.
 
-Runs are grouped by reward in `runs/<reward group>/`, such as `raw_crash2`, so
-`tensorboard --logdir runs/raw_crash2` only shows reward curves that compare.
+Runs are grouped by env, then reward, in `runs/<env>/<reward group>/`, such as
+`fast_highway/raw_crash2`, so `tensorboard --logdir runs/fast_highway/raw_crash2`
+only shows reward curves that compare.
 A resumed run goes in the same chain folder as the run it continues, so
-`tensorboard --logdir runs/<group>/<chain>` shows the whole lineage from step 0.
+`tensorboard --logdir runs/<env>/<group>/<chain>` shows the whole lineage from step 0.
 If that run isn't in a chain yet, it moves into a new `<its name>_chain/base/`
 folder in its group first, and the logs are updated to its new path. Inside a
 chain, runs are grouped by settings: `base/` holds runs with the chain's first
@@ -42,7 +43,7 @@ starts...) goes in a branch folder named by what differs from `base/`, such as
 parent's folder. Chains from before branches (highway-v0's) stay flat.
 
 Each run writes a unique folder under `runs/` and adds an entry to
-RUN_LOG.md. Ctrl+C stops early and still saves. Watch it with
+docs/RUN_LOG.md. Ctrl+C stops early and still saves. Watch it with
 `tensorboard --logdir runs`.
 """
 
@@ -62,10 +63,10 @@ from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 from stable_baselines3.common.logger import configure
 from stable_baselines3.common.buffers import ReplayBuffer
 from stable_baselines3.common.save_util import load_from_pkl
-from demos import DemoDQN, load_corrections
+from rl.demos import DemoDQN, load_corrections
 import numpy as np
 
-from evaluate import (
+from rl.evaluate import (
     RECORD_CHOICES, describe, episodes_to_record, load_best, make_envs, make_eval_envs, run_algo, score, trained_env_id,
     trained_reward, with_snapshots,
 )
@@ -289,7 +290,7 @@ def chain_base(chain: Path) -> dict:
 def _run_folder(resume: Path | None, settings: dict | None = None) -> tuple[Path, Path | None]:
     """Where a new run goes, and the resume file's path after any move.
 
-    Runs sit in a folder per reward, runs/<reward group>/, so the reward curves in
+    Runs sit in a folder per env and reward, runs/<env>/<reward group>/, so the reward curves in
     one folder compare fairly. A run continuing another goes in that run's chain
     folder, in the branch for its settings (see branch_name). If the run it
     continues isn't in a chain yet, that run first moves into a new chain
@@ -475,7 +476,7 @@ def train(
     print(describe(results))
     chosen = episodes_to_record(results["episodes"], record)
     if chosen:
-        from record_video import record_episodes  # draws frames, so only loaded when needed
+        from rl.record_video import record_episodes  # draws frames, so only loaded when needed
 
         record_episodes(run_dir, best, chosen)
     hard_note = None

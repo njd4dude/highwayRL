@@ -12,11 +12,11 @@ which is frozen.
 
 This file is the summary: what we've learned, what's still open, and every run
 ranked. The full entry for each run (hypothesis, change, result, conclusion) is
-in [RUN_LOG.md](RUN_LOG.md), where `train.py` adds new runs.
+in [RUN_LOG.md](RUN_LOG.md), where `rl/train.py` adds new runs.
 
 ## Best model
 
-`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/precrash30-740k-combined-eps10-crash5/20261214_165248_dqn_900k-fast-penalty5-lr25-precrashcomb2-30-eps10-seed1-resumed`:
+`fast_highway/raw_crash2/fast-penalty2-lr25-seed1_chain/precrash30-740k-combined-eps10-crash5/20261214_165248_dqn_900k-fast-penalty5-lr25-precrashcomb2-30-eps10-seed1-resumed`:
 1,067 m, 11% crashes, 28.5 m/s on the 1,000 unseen layouts, with
 `best_model.zip` (its `model.zip`: 1,035 m, 20%). It's the 500k model after
 three rounds of pre-crash starts, 10% exploration and a -5 crash reward.
@@ -47,7 +47,7 @@ from highway-v0 and haven't been retested here.
 | Scoring | Checkpoint curves on the 200 fixed layouts; final comparisons on 1,000 unseen layouts (seeds 2,000,000 up) | 200 layouts ranked a lucky checkpoint first (2026-12-14) |
 
 To start from the best point rather than from scratch, resume
-`fast_raw_crash2/fast-penalty2-lr25-seed1_chain/precrash30-500k-lrto2.5-eps10-crash5/20261214_185539_dqn_740k-fast-penalty5-lr25to2.5-precrash30-eps10-seed1-resumed/model.zip`
+`fast_highway/raw_crash2/fast-penalty2-lr25-seed1_chain/precrash30-500k-lrto2.5-eps10-crash5/20261214_185539_dqn_740k-fast-penalty5-lr25to2.5-precrash30-eps10-seed1-resumed/model.zip`
 (11% crashes, 1,068 m on the 1,000 unseen layouts, -5 crash, 10% exploration,
 with its replay buffer): one round of pre-crash starts with a falling learning
 rate, so its last step is as good as its best. A run resumed from it carries on
@@ -74,7 +74,7 @@ pre-crash training, resume the 500k `model.zip` (16%, 1,065 m, -2 crash) in
 - **Training luck is bigger still:** on highway-v0, identical settings gave 17%
   and 49% crashes. One run per setting can't show a difference; compare over 3
   seeds.
-- **Fixed layouts:** `evaluate.py` replays the same starting traffic (seeds 0 to
+- **Fixed layouts:** `rl/evaluate.py` replays the same starting traffic (seeds 0 to
   199 for 200 episodes), so models are compared on the same roads.
 
 ## Findings
@@ -170,7 +170,7 @@ scoring noise; "one run" means a single run each, so it could be luck.
   was fixed to the 3-lane ±12 m for this; with highway-env's default 4-lane
   scale it crashed 52%.
 - **A planner that sees the future drove 1,167 m with no crashes (100
-  layouts).** `lookahead.py` copies the simulator before each decision, tries
+  layouts).** `stack/lookahead.py` copies the simulator before each decision, tries
   every 3-move sequence (each checked 2 more decisions by holding the lane or
   braking), and drives the first move of the farthest one that doesn't crash.
   On the first 100 unseen layouts (seeds 2,000,000 to 2,000,099): 0% crashes,
@@ -181,7 +181,7 @@ scoring noise; "one run" means a single run each, so it could be luck.
   planner is only a floor for the best possible distance: the model went
   farther on 11 of the 100 layouts, so a deeper search would do better.
 - **Planning on a simple guess of the future beat the best model (100
-  layouts).** `lookahead.py --predict constant` plans the same way, but in
+  layouts).** `stack/lookahead.py --predict constant` plans the same way, but in
   copies where every other car keeps its current speed and heading, so it
   doesn't know the future. On the same 100 unseen layouts: 6% crashes and
   1,104 m at 29.2 m/s, against 0% and 1,167 m with perfect foresight and 7% and
@@ -274,7 +274,7 @@ The same 1,000 layouts (seeds 2,000,000 to 2,000,999), 40 s episodes, scored
 
 The same 200 fixed layouts (seeds 0 to 199), with 40 s episodes. One chain from
 scratch, DQN, no normalizing, -2 crash, learning rate 2.5e-4, 15k buffer, seed
-1, in `fast_raw_crash2/fast-penalty2-lr25-seed1_chain/`, grouped there into a
+1, in `fast_highway/raw_crash2/fast-penalty2-lr25-seed1_chain/`, grouped there into a
 folder per settings. The pre-crash runs at 5, 10 and 20% exploration (580k and
 740k) trained with a -5 crash instead. `best_model.zip` unless noted. Sorted by
 distance.

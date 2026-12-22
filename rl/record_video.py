@@ -3,8 +3,8 @@
 Videos are made with `evaluate.py --record crashes` or `--record all`, which
 replays the scored layouts here, so every video is an episode in the score. To
 watch instead, with nothing saved:
-    python record_video.py --watch                  # newest run, layouts 0, 1, 2
-    python record_video.py runs/<run> --watch --seed 11 --episodes 1
+    python -m rl.record_video --watch                  # newest run, layouts 0, 1, 2
+    python -m rl.record_video runs/<run> --watch --seed 11 --episodes 1
 
 Videos land in `<run folder>/videos/` named by layout, outcome and reward, like
 `layout-00_finished_19.27.mp4` or `layout-11_crashed_1.62.mp4`, replacing any
@@ -30,7 +30,7 @@ from highway_env.road.lane import AbstractLane
 from PIL import Image, ImageDraw, ImageFont
 
 import config
-from evaluate import FixedLayouts, latest_run, load_best, trained_env_id, trained_reward
+from rl.evaluate import FixedLayouts, latest_run, load_best, trained_env_id, trained_reward
 
 gym.register_envs(highway_env)
 

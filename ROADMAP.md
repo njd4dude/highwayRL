@@ -12,8 +12,8 @@ On the first 100 unseen layouts (seeds 2,000,000 to 2,000,099):
 
 | Driver | Knows the future? | Learning? | Crashes | Distance |
 |---|---|---|---|---|
-| `lookahead.py`, perfect foresight | yes (exact simulator copies) | no | 0% | 1,167 m |
-| `lookahead.py --predict constant` | no: every other car keeps its speed and heading | no | 6% | 1,104 m |
+| `stack/lookahead.py`, perfect foresight | yes (exact simulator copies) | no | 0% | 1,167 m |
+| `stack/lookahead.py --predict constant` | no: every other car keeps its speed and heading | no | 6% | 1,104 m |
 | Best RL model (round 1, 580k, `model.zip`) | no | yes (DQN) | 7% | 1,094 m |
 
 All 6 constant-velocity crashes came in the first 10 decisions, when traffic
@@ -35,7 +35,7 @@ about):
 | Perception | Find cars, lanes and obstacles from cameras, lidar and radar | Limited range, noise, missed objects, occlusion (a car hidden behind another), delay | Missing: the planner sees the true state |
 | Tracking | Follow each object over time, estimate its speed | Noisy speeds, especially for objects just seen | Missing |
 | Prediction | Forecast what others will do in the next few seconds | The future is uncertain and has several possibilities | Constant velocity (`--predict constant`) |
-| Planning | Choose a trajectory that's safe, makes progress and is comfortable | A compute budget (about 100 ms), safety margins, comfort limits, traffic rules | `lookahead.py`: every 3-move sequence, farthest without crashing |
+| Planning | Choose a trajectory that's safe, makes progress and is comfortable | A compute budget (about 100 ms), safety margins, comfort limits, traffic rules | `stack/lookahead.py`: every 3-move sequence, farthest without crashing |
 | Control | Steer, brake and accelerate to follow the trajectory | Vehicle dynamics, actuator delay | highway-env's car controller |
 
 ## How professionals debug these systems
@@ -63,7 +63,7 @@ about):
    following distances formally, is one example.
 7. **A data engine.** Find failures, collect many similar cases, label them,
    retrain, check the fix against the scenario library. The crash-then-correct
-   loop (`correct_crashes.py`) is a small version.
+   loop (`rl/correct_crashes.py`) is a small version.
 
 ## The plan
 
@@ -98,9 +98,9 @@ constraint, and the viewer is how failures get found and understood.
 
 ## Related work in this repo
 
-- `lookahead.py`: the planner (`--predict perfect` or `constant`).
-- `compare_lookahead.py`: a model and the planner side by side on the model's
+- `stack/lookahead.py`: the planner (`--predict perfect` or `constant`).
+- `stack/compare_lookahead.py`: a model and the planner side by side on the model's
   crashes.
-- `correct_crashes.py` and `demos.py`: correct a model's crashes by keyboard,
+- `rl/correct_crashes.py` and `rl/demos.py`: correct a model's crashes by keyboard,
   and train on rewards plus the corrections (DQfD margin loss). Built and
   tested; 9 crashes corrected so far, no training run yet.
