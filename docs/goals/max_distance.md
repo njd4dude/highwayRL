@@ -16,19 +16,18 @@ scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
 
 ## Where we are
 
-| Driver | Layouts | Crashes | Distance | Speed |
-|---|---|---|---|---|
-| Top RL model on the 1,000: DQN after pre-crash starts (round 3, 900k, `best_model.zip`) | 1,000 unseen | 11% | 1,067 m | 28.5 m/s |
-| Planner with perfect prediction (`stack/lookahead.py`) | first 100 unseen | 0% | 1,167 m | 29.2 m/s |
-| Planner with constant prediction (`--predict constant`) | first 100 unseen | 6% | 1,104 m | 29.2 m/s |
-| RL model the planners were compared with (round 1, 580k, `model.zip`) | first 100 unseen | 7% | 1,094 m | 28.5 m/s |
+| Driver | First 100 unseen | All 1,000 unseen |
+|---|---|---|
+| Planner with perfect prediction (`stack/lookahead.py`) | 0%, 1,167 m, 29.2 m/s | not run yet |
+| Planner with constant prediction (`--predict constant`) | 6%, 1,104 m, 29.2 m/s | not run yet |
+| Top RL model: DQN after pre-crash starts (round 3, 900k, `best_model.zip`) | 12%, 1,073 m, 28.6 m/s | 11%, 1,067 m, 28.5 m/s |
+| RL, round 1 (580k, `model.zip`) | 7%, 1,094 m, 28.5 m/s | 10%, 1,064 m, 28.5 m/s |
 
-The two RL rows are different models. The planners have only been run on the
-first 100 layouts, and were compared there with round 1's 580k `model.zip`. On
-the full 1,000 it's within noise of the top model (10% and 1,064 m against 11%
-and 1,067 m), so either stands for RL. The first 100 are easier for it than the
-full 1,000 (7% against 10%). Once the planners are scored on all 1,000, this
-table will compare everything on the same layouts.
+Each cell is crash rate, mean distance and mean speed. The two RL models are
+level on the 1,000, but on the first 100 round 1 did much better, which shows how
+much 100 layouts can vary (a crash rate there is good to about ±6 points). The
+planners were first compared with round 1, the more favourable of the two.
+Scoring them on all 1,000 will settle the comparison.
 
 ## What's been tried
 
