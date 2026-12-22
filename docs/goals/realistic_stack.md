@@ -1,10 +1,13 @@
-# Roadmap: a driver built the way real autonomous vehicles are
+# Goal: a driver built the way real autonomous vehicles are
+
+Started 2026-12-22 · **Status: open, the current focus.** Step 1 (perception) is next.
 
 The goal is to learn the skills of working on real autonomous vehicles,
 especially debugging them under real-world constraints, by turning this
 project into a small version of a real driving stack. Realism and debugging
-practice matter more here than the best score. Results go in `EXPERIMENTS.md`
-as usual.
+practice matter more here than the best score, which is the
+[max distance goal](max_distance.md). Results go in
+[EXPERIMENTS.md](../EXPERIMENTS.md) as usual.
 
 ## Where we are (2026-12-22)
 

@@ -9,6 +9,15 @@ and 5 physics frames a second, so it simulates about 10 times faster. Earlier ru
 used `highway-v0` (4 lanes, 50 cars, 15 frames a second), and their scores don't
 compare with the new ones. `evaluate.py` scores each run on the env its `run.txt` names.
 
+## Goals
+
+Each goal has its own page with its status, best results, what's been tried and next steps:
+
+| Goal | Status |
+|---|---|
+| [Drive as far as possible in 40 s](docs/goals/max_distance.md) | Open. RL levelled off near 1,065 m; a simple planner goes farther |
+| [A driver built like a real autonomous vehicle stack](docs/goals/realistic_stack.md) | Open, the current focus. Step 1, perception, is next |
+
 ## The task
 
 - **Observation:** a 5x5 array. One row per vehicle (you first, then the 4
@@ -103,7 +112,6 @@ distance curves compare across every group of the same env.
 | File | Purpose |
 |---|---|
 | `README.md` | This page |
-| `ROADMAP.md` | Plan for building the driver like a real autonomous vehicle stack |
 | `config.py` | All settings: env id, DQN and PPO hyperparameters, eval and video |
 | **`rl/`** | **Reinforcement learning** |
 | `rl/train.py` | Trains DQN or PPO, keeping the best-scoring model under `runs/` |
@@ -119,6 +127,8 @@ distance curves compare across every group of the same env.
 | `tools/try_env.py` | Plays random actions, to check the install |
 | `tools/about.py` | Rewrites the `about.txt` in each run folder (from `docs/RUN_LOG.md`, after you fill in conclusions) and in each env, reward group, chain and branch folder |
 | **`docs/`** | **Results** |
+| `docs/goals/max_distance.md` | Goal: drive as far as possible in 40 s. Status, best drivers, what's been tried, next steps |
+| `docs/goals/realistic_stack.md` | Goal: build the driver like a real autonomous vehicle stack. The roadmap |
 | `docs/EXPERIMENTS.md` | Best model, findings, open questions and the ranking |
 | `docs/EXPERIMENTS_highway_v0.md` | The same for the highway-v0 runs before 2026-12-10, frozen |
 | `docs/PRECRASH_STARTS.md` | Write-up of training from pre-crash starts |
