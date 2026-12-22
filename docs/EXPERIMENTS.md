@@ -43,7 +43,7 @@ from highway-v0 and haven't been retested here.
 | Replay buffer | 15k | Untested here; 50k was slightly ahead on highway-v0, within noise |
 | Decisions a second | 1 | From highway-v0: 2 was no better (one run) |
 | Training | About 500k steps, resuming from `model.zip` with its replay buffer | One chain; it dipped at 230k, then levelled off from 340k |
-| Then pre-crash starts | 30% of episodes from 5 decisions before the model's own crashes, one round | One seed, with -5 crash. Exploration and -5 without them didn't cut crashes, so they matter. Two more rounds of fresh starts didn't improve on the first (1,000 unseen layouts) |
+| Then pre-crash starts | 30% of episodes from 5 decisions before the model's own crashes, one round | Probably help, not proven: one seed, with -5 crash. On 1,000 unseen layouts, crashes averaged 12.5% with them against 18% for the control without (each over `model.zip` and `best_model.zip`), within checkpoint noise, and distance didn't clearly improve. Two more rounds of fresh starts didn't improve on the first (1,000 unseen layouts) |
 | Exploration with pre-crash starts | 10% | Chosen, not proven (2026-12-14): one seed each, 10% and 20% both about 11 to 12% crashes against 17% at 5%; 10% had the best distance. Not checked on more seeds, for time |
 | Scoring | Checkpoint curves on the 200 fixed layouts; final comparisons on 1,000 unseen layouts (seeds 2,000,000 up) | 200 layouts ranked a lucky checkpoint first (2026-12-14) |
 
