@@ -14,10 +14,10 @@ layouts when it knows what traffic will do: a floor for the best possible
 distance, not a realistic driver. A deeper search could do better.
 
 Usage:
-    python lookahead.py                          # layouts 2,000,000 to 2,000,099, depth 3
-    python lookahead.py --episodes 1000 --depth 4
-    python lookahead.py --seed 0 --episodes 200  # the 200 fixed layouts
-    python lookahead.py --predict constant       # guess other cars keep their speed and heading
+    python -m stack.lookahead                          # layouts 2,000,000 to 2,000,099, depth 3
+    python -m stack.lookahead --episodes 1000 --depth 4
+    python -m stack.lookahead --seed 0 --episodes 200  # the 200 fixed layouts
+    python -m stack.lookahead --predict constant       # guess other cars keep their speed and heading
 
 Layouts, distance and crash rate are measured the same way as evaluate.py, so the
 scores compare with the models' on the same layouts. Each run makes a folder in

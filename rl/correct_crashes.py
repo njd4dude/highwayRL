@@ -17,11 +17,11 @@ move, its reward and the next observation, plus a snapshot of the simulator so
 the same states can be shown to a model with a different view). Crashes already
 in the file are passed over, so you can stop and carry on later. Doing a crash
 again replaces what was saved for it (a skip too):
-    python correct_crashes.py runs/<run>
-    python correct_crashes.py runs/<run> --hint    # also show the move the model would make
-    python correct_crashes.py runs/<run> --redo-skipped    # go back over the ones you skipped
-    python correct_crashes.py runs/<run> --crash 6 12      # do crashes 6 and 12 (again), replacing what was saved
-    python correct_crashes.py runs/<run> --list            # every crash and its status
+    python -m rl.correct_crashes runs/<run>
+    python -m rl.correct_crashes runs/<run> --hint    # also show the move the model would make
+    python -m rl.correct_crashes runs/<run> --redo-skipped    # go back over the ones you skipped
+    python -m rl.correct_crashes runs/<run> --crash 6 12      # do crashes 6 and 12 (again), replacing what was saved
+    python -m rl.correct_crashes runs/<run> --list            # every crash and its status
 """
 import argparse
 import base64
@@ -33,8 +33,8 @@ import numpy as np
 import pygame
 
 import config
-from evaluate import load_best
-from record_video import _observation_panel, _table_panel, gym
+from rl.evaluate import load_best
+from rl.record_video import _observation_panel, _table_panel, gym
 
 KEYS = {pygame.K_LEFT: 0, pygame.K_SPACE: 1, pygame.K_RIGHT: 2, pygame.K_UP: 3, pygame.K_DOWN: 4}
 SCALE = 1.5  # the road is drawn at 600 x 150; bigger is easier to read

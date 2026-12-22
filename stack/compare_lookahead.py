@@ -5,8 +5,8 @@ lookahead.py run on the same layout, then puts the two videos side by side. The
 planner's video stops a few decisions after the point where the model crashed, so
 the pair ends together. Saves one video per layout and all.mp4 with them back to
 back, in the lookahead run's folder:
-    python compare_lookahead.py runs/<run> runs/lookahead/<lookahead run>
-    python compare_lookahead.py runs/<run> runs/lookahead/<lookahead run> --model runs/<run>/model.zip
+    python -m stack.compare_lookahead runs/<run> runs/lookahead/<lookahead run>
+    python -m stack.compare_lookahead runs/<run> runs/lookahead/<lookahead run> --model runs/<run>/model.zip
 
 Both sides show the usual panel of what the model sees. The planner doesn't use
 it: it plans on copies of the simulator (see lookahead.py).
@@ -19,9 +19,9 @@ import imageio
 import numpy as np
 
 import config
-from compare_videos import PAUSE, side_by_side
-from evaluate import load_best, play_layouts, make_eval_envs
-from record_video import FrameCollector, _caption, _observation_panel, gym
+from tools.compare_videos import PAUSE, side_by_side
+from rl.evaluate import load_best, play_layouts, make_eval_envs
+from rl.record_video import FrameCollector, _caption, _observation_panel, gym
 
 AFTER = 3  # decisions the planner's video runs past the model's crash
 

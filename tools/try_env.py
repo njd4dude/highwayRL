@@ -1,9 +1,9 @@
 """Play highway-v0 with random actions, to check the install and see the task.
 
 Usage:
-    python try_env.py                # 3 episodes, printing what the agent gets
-    python try_env.py --episodes 1
-    python try_env.py --watch        # open a window instead of saving a video
+    python -m tools.try_env                # 3 episodes, printing what the agent gets
+    python -m tools.try_env --episodes 1
+    python -m tools.try_env --watch        # open a window instead of saving a video
 
 Without --watch, the first episode is saved to `runs/baselines/random.mp4`.
 """

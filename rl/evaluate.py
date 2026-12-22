@@ -1,17 +1,17 @@
 """Score a trained agent with its best actions, reporting reward and crash rate.
 
 Usage:
-    python evaluate.py                  # newest run
-    python evaluate.py runs/<run>       # a specific run folder
-    python evaluate.py --config-reward  # on config.py's reward, not the run's own
-    python evaluate.py runs/<run> --model runs/<run>/checkpoints/dqn_100000_steps.zip
-    python evaluate.py runs/<run> --record all       # videos of every episode
-    python evaluate.py runs/<run> --record none      # just the score, no videos
-    python evaluate.py runs/<run> --episodes 1000 --seed 1000000 --record none --save-crashes hard.json
+    python -m rl.evaluate                  # newest run
+    python -m rl.evaluate runs/<run>       # a specific run folder
+    python -m rl.evaluate --config-reward  # on config.py's reward, not the run's own
+    python -m rl.evaluate runs/<run> --model runs/<run>/checkpoints/dqn_100000_steps.zip
+    python -m rl.evaluate runs/<run> --record all       # videos of every episode
+    python -m rl.evaluate runs/<run> --record none      # just the score, no videos
+    python -m rl.evaluate runs/<run> --episodes 1000 --seed 1000000 --record none --save-crashes hard.json
                                                      # find hard layouts for train.py --hard-layouts
-    python evaluate.py runs/<run> --model runs/<run>/model.zip --episodes 1000 --seed 1000000 \
+    python -m rl.evaluate runs/<run> --model runs/<run>/model.zip --episodes 1000 --seed 1000000 \
         --record none --save-precrash precrash.json  # pre-crash starts for train.py --precrash, with videos
-    python evaluate.py runs/<run> --precrash precrash.json --split heldout
+    python -m rl.evaluate runs/<run> --precrash precrash.json --split heldout
                                                      # score from the held-out pre-crash starts
 
 Runs are scored on the reward they trained with by default. Mean speed, distance
@@ -428,7 +428,7 @@ if __name__ == "__main__":
             log.write(f"{stamp}{model_note}  precrash={args.precrash.as_posix()}  split={args.split}  {result}\n")
         chosen = episodes_to_record(results["episodes"], args.record)
         if chosen:
-            from record_video import record_precrash
+            from rl.record_video import record_precrash
 
             record_precrash(model, [episode["start"] for episode in chosen], precrash_video_folder(run_dir, args.precrash) / args.split)
         raise SystemExit
@@ -444,7 +444,7 @@ if __name__ == "__main__":
             f"Saved {len(split['train'])} training and {len(split['heldout'])} held-out pre-crash starts to "
             f"{args.save_precrash}, early crashes included"
         )
-        from record_video import record_precrash
+        from rl.record_video import record_precrash
 
         for name in ("train", "heldout"):
             record_precrash(model, split[name], run_dir / "precrash" / name)
@@ -454,6 +454,6 @@ if __name__ == "__main__":
         print(f"Saved {len(hard)} crashed layouts to {args.save_crashes}, leaving out crashes before step {config.HARD_MIN_STEPS}")
     chosen = episodes_to_record(results["episodes"], args.record)
     if chosen:
-        from record_video import record_episodes  # draws frames, so only loaded when needed
+        from rl.record_video import record_episodes  # draws frames, so only loaded when needed
 
         record_episodes(run_dir, model, chosen)
