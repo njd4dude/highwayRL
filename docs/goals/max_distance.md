@@ -1,0 +1,75 @@
+# Goal: drive as far as possible in 40 s on highway-fast-v0
+
+Started 2026-12-10 · **Status: open.** RL has levelled off near 1,065 m; a
+simple planner goes farther.
+
+## The goal
+
+The farthest distance per 40 s episode on highway-fast-v0 (3 lanes, 20 cars).
+The maximum is 1,200 m: 30 m/s, the top speed, for all 40 decisions. Two things
+cost distance: crashing (the episode ends) and driving below top speed.
+
+Drivers are ranked by mean distance on the same 1,000 unseen layouts (seeds
+2,000,000 to 2,000,999), where a crash rate is good to about ±2 points. Reward
+isn't used to rank, since it depends on each run's reward settings. How to read
+scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
+
+## Where we are
+
+| Driver | Layouts | Crashes | Distance | Speed |
+|---|---|---|---|---|
+| Best RL model: DQN after pre-crash starts (round 3, 900k, `best_model.zip`) | 1,000 unseen | 11% | 1,067 m | 28.5 m/s |
+| Planner with perfect prediction (`stack/lookahead.py`) | first 100 unseen | 0% | 1,167 m | 29.2 m/s |
+| Planner with constant prediction (`--predict constant`) | first 100 unseen | 6% | 1,104 m | 29.2 m/s |
+| Best RL model on the same 100 (round 1, 580k, `model.zip`) | first 100 unseen | 7% | 1,094 m | 28.5 m/s |
+
+The planner hasn't been scored on all 1,000 layouts yet. The first 100 are easier
+for the RL model than the full 1,000 (7% against 10%).
+
+## What's been tried
+
+Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps are noise.
+
+| Approach | Result | Verdict |
+|---|---|---|
+| DQN from scratch to 500k: no normalizing, -2 crash, learning rate 2.5e-4 | 17%, 1,051 m | The starting point. Levelled off from about 340k |
+| Pre-crash starts: 30% of episodes start 5 decisions before the model's own crashes, with 10% exploration and -5 crash | 10%, 1,064 m (round 1, 580k) | Cut crashes, but the car drove slower, so distance stayed flat. Confounded with the -5 crash reward ([PRECRASH_STARTS.md](../PRECRASH_STARTS.md)) |
+| 10% exploration and -5 crash without pre-crash starts (control) | 13%, 1,051 m | Within noise of pre-crash starts; needs more seeds |
+| Rounds 2 and 3 of pre-crash starts | 14%, 1,056 m; 11%, 1,067 m | No better than round 1 |
+| Learning rate falling to 2.5e-5 | 11%, 1,068 m | The last step became dependable, not better |
+| Speed reward 0.6 or 1.0 instead of 0.4 | 14%, 1,072 m; 15 to 16%, 1,052 to 1,063 m | No faster at 1.0, more crashes. The reward's balance isn't what holds distance back |
+| Gamma 0.9 instead of 0.8 | Looked worse | Confounded with a crash reward change |
+| Target speeds down to 0 m/s instead of 20 | 16%, 1,044 m | Used the low speeds, crashed as often |
+| 2 decisions a second instead of 1 | 16%, 1,069 m | About level |
+| Planner, perfect prediction | 0%, 1,167 m (first 100) | The bar: what knowing the future is worth |
+| Planner, constant prediction | 6%, 1,104 m (first 100) | Beats RL with no learning. All 6 crashes came in the first 10 decisions and are prediction failures |
+| Crash corrections by keyboard, trained with DQfD's margin loss (`rl/correct_crashes.py`, `rl/demos.py`) | Not run yet | 9 crashes corrected so far |
+
+## What holds distance back now
+
+- **RL:** about 10% crashes, and about 28.5 m/s against 30, which costs about as
+  much distance as the crashes. Neither more reward for speed nor more training
+  has moved it past about 1,065 m.
+- **Planner:** it only looks 3 decisions ahead (plus a 2-decision check), so it
+  can't see trouble coming further out. The RL model went farther on 11 of the
+  100 layouts. With constant prediction, its crashes come from the early
+  seconds when traffic is still bunching and braking.
+
+## Next steps
+
+The [realistic stack goal](realistic_stack.md) comes first for now; it also
+works toward this one, since its planner is the strongest driver here.
+
+- Score both planners on all 1,000 unseen layouts, to compare with RL fairly.
+- A deeper or guided search: roadmap step 7 has the RL model's Q-values judge
+  where each plan ends up, so the planner can see past 3 decisions.
+- RL ideas left from [EXPERIMENTS.md, Next experiments](../EXPERIMENTS.md#next-experiments-ranked):
+  pre-crash starts at a -2 crash reward, starting them 3 to 10 decisions
+  before each crash instead of always 5, and more exploration only near crashes.
+- A training run on the crash corrections.
+
+## Details
+
+- [EXPERIMENTS.md](../EXPERIMENTS.md): every finding, the full ranking and training speed
+- [PRECRASH_STARTS.md](../PRECRASH_STARTS.md): the pre-crash starts write-up
+- [RUN_LOG.md](../RUN_LOG.md): every run's hypothesis, change, result and conclusion

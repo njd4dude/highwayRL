@@ -11,7 +11,8 @@ on highway-v0 is in [EXPERIMENTS_highway_v0.md](EXPERIMENTS_highway_v0.md),
 which is frozen.
 
 This file is the summary: what we've learned, what's still open, and every run
-ranked. The full entry for each run (hypothesis, change, result, conclusion) is
+ranked. For the goal's status at a glance, see
+[goals/max_distance.md](goals/max_distance.md). The full entry for each run (hypothesis, change, result, conclusion) is
 in [RUN_LOG.md](RUN_LOG.md), where `rl/train.py` adds new runs.
 
 ## Best model
