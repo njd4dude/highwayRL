@@ -253,6 +253,7 @@ def _tag(key: str, value) -> str:
         "high_speed_reward": lambda v: f"speed{v:g}",
         "normalize_reward": lambda v: "norm" if v else "raw",
         "policy_frequency": lambda v: f"{v}hz",
+        "action": lambda v: "speeds" + "-".join(f"{s:g}" for s in v.get("target_speeds", [])),
     }
     if key in formats:
         return formats[key](value)
@@ -507,6 +508,8 @@ def env_config_from_args(args: argparse.Namespace, parent: dict | None = None) -
         env_config.update(config.decision_rate_config(args.decisions_per_second))
     if args.x_range is not None:
         env_config["observation"] = config.observation_with_x_range(args.x_range)
+    if args.target_speeds is not None:
+        env_config["action"] = {"type": "DiscreteMetaAction", "target_speeds": args.target_speeds}
     return env_config
 
 
@@ -550,6 +553,12 @@ if __name__ == "__main__":
     parser.add_argument("--high-speed-reward", type=float, help="Full-speed reward, like 2. Works with --default-reward.")
     parser.add_argument("--right-lane-reward", type=float, help="Rightmost lane reward, like 0.5. Works with --default-reward.")
     parser.add_argument("--decisions-per-second", type=int, help="Defaults to 1. Scale --timesteps and --gamma to match.")
+    parser.add_argument(
+        "--target-speeds",
+        type=float,
+        nargs="+",
+        help="Speeds (m/s) faster/slower step between, like 0 5 10 15 20 25 30. Defaults to highway-env's 20 25 30.",
+    )
     parser.add_argument("--x-range", type=float, help="Metres that car distances are scaled by. Defaults to 200.")
     parser.add_argument(
         "--hard-layouts",
