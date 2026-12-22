@@ -1,0 +1,203 @@
+"""Take over a model's crashes with the keyboard, to teach it what it should have done.
+
+Each crash is a pre-crash start from evaluate.py --save-precrash. The window
+plays the model's last few decisions before the start point, then hands you the
+car PRECRASH_LEAD decisions before it crashed. Pick a move for each decision:
+
+    left / right arrow  change lane      up arrow    faster
+    down arrow          slower           space       keep going (idle)
+    R  restart this crash    S  skip it    Q  save and quit
+
+Each key press plays one decision (1 simulated second). You drive until
+`--after` decisions past the point where the model crashed. If you get through,
+your moves are saved; if you crash, press R to try again or S to skip.
+
+Your corrections go to <run>/corrections.json (each decision's observation, your
+move, its reward and the next observation, plus a snapshot of the simulator so
+the same states can be shown to a model with a different view). Crashes already
+in the file are skipped, so you can stop and carry on later:
+    python correct_crashes.py runs/<run>
+    python correct_crashes.py runs/<run> --hint    # also show the move the model would make
+"""
+import argparse
+import base64
+import json
+import pickle
+from pathlib import Path
+
+import numpy as np
+import pygame
+
+import config
+from evaluate import load_best
+from record_video import _observation_panel, _table_panel, gym
+
+KEYS = {pygame.K_LEFT: 0, pygame.K_SPACE: 1, pygame.K_RIGHT: 2, pygame.K_UP: 3, pygame.K_DOWN: 4}
+SCALE = 1.5  # the road is drawn at 600 x 150; bigger is easier to read
+FRAME_SECONDS = 1 / config.SIMULATION_FREQUENCY[config.ENV_ID]  # play frames in real time
+
+
+class Frames:
+    """Collects the frames highway-env draws between decisions (see record_video.FrameCollector)."""
+
+    def __init__(self, env):
+        self.env, self.frames = env, []
+        env.unwrapped.set_record_video_wrapper(self)
+
+    def _capture_frame(self) -> None:
+        self.frames.append(self.env.render())
+
+
+class Window:
+    def __init__(self):
+        pygame.init()
+        self.font = pygame.font.SysFont("consolas", 18)
+        self.screen = None
+        # One simulator for every crash: closing one would shut pygame, and this window, down.
+        self.env = gym.make(config.ENV_ID, render_mode="rgb_array", config=config.ENV_CONFIG)
+        self.frames = Frames(self.env)
+
+    def show(self, road: np.ndarray, panel: np.ndarray, lines: list[tuple[str, tuple]]) -> None:
+        road = pygame.transform.smoothscale(
+            pygame.surfarray.make_surface(road.swapaxes(0, 1)), (int(road.shape[1] * SCALE), int(road.shape[0] * SCALE)))
+        panel = pygame.surfarray.make_surface(panel[..., :3].swapaxes(0, 1))
+        text_height = 26 * len(lines) + 10
+        size = (max(road.get_width(), panel.get_width()), road.get_height() + panel.get_height() + text_height)
+        if self.screen is None or self.screen.get_size() != size:
+            self.screen = pygame.display.set_mode(size)
+            pygame.display.set_caption("Correct the model's crashes")
+        self.screen.fill((20, 20, 24))
+        y = 6
+        for text, colour in lines:
+            self.screen.blit(self.font.render(text, True, colour), (10, y))
+            y += 26
+        self.screen.blit(road, (0, text_height))
+        self.screen.blit(panel, (0, text_height + road.get_height()))
+        pygame.display.flip()
+
+    def play(self, frames: list[np.ndarray], panel: np.ndarray, lines) -> None:
+        for frame in frames:
+            self.show(frame, panel, lines)
+            pygame.event.pump()
+            pygame.time.wait(int(FRAME_SECONDS * 1000))
+
+    @staticmethod
+    def key() -> int:
+        while True:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    return pygame.K_q
+                if event.type == pygame.KEYDOWN:
+                    return event.key
+            pygame.time.wait(20)
+
+
+WHITE, GREY, GREEN, RED, YELLOW = (230, 230, 230), (140, 140, 150), (120, 230, 140), (255, 110, 110), (255, 220, 120)
+HELP = ("arrows: lane / faster / slower   space: keep going   R restart   S skip   Q quit", GREY)
+
+
+def save_state(sim) -> str:
+    state = pickle.dumps((sim.road, sim.controlled_vehicles, sim.time, sim.steps, sim.done, sim._np_random))
+    return base64.b64encode(state).decode()
+
+
+def correct(window: Window, model, start: dict, after: int, hint: bool, number: str) -> str | dict:
+    """Drive one crash. Returns the saved record, or 'skip', 'quit' or 'restart'."""
+    env, frames = window.env, window.frames
+    obs, _info = env.reset(seed=start["layout"])
+    sim = env.unwrapped
+    names = sim.action_type.actions
+    take_over = start["start_step"]
+    crash_at = start["crash_step"]
+    lead_up = max(0, take_over - config.PRECRASH_CONTEXT)
+    title = f"Crash {number}: layout {start['layout']}, the model crashed at decision {crash_at}"
+
+    # The model's own moves up to the start point: the last few shown, so you see how it got there.
+    for i, action in enumerate(start["actions"][:take_over]):
+        if i == lead_up:
+            frames.frames = [env.render()]
+        obs, _r, _t, _tr, _info = env.step(action)
+        if i >= lead_up:
+            window.play(frames.frames, _observation_panel(env, obs, action, i + 1),
+                        [(title, WHITE), (f"The model drives: decision {i + 1}, {names[action]}", GREY), HELP])
+            frames.frames = []
+
+    last = min(crash_at + after, config.max_episode_steps())
+    decisions = []
+    step = take_over
+    while step < last:
+        step += 1
+        lines = [(title, WHITE), (f"YOU DRIVE: decision {step} (until {last}), {sim.vehicle.speed:.0f} m/s", YELLOW), HELP]
+        if hint:
+            lines.insert(2, (f"The model would choose {names[int(model.predict(obs, deterministic=True)[0])]}", GREY))
+        panel = np.asarray(_table_panel(env, obs, sim.config["screen_width"], f"What the model sees at decision {step}"))
+        window.show(env.render(), panel, lines)
+        key = window.key()
+        while key not in KEYS and key not in (pygame.K_r, pygame.K_s, pygame.K_q):
+            key = window.key()
+        if key == pygame.K_q:
+            return "quit"
+        if key == pygame.K_s:
+            return "skip"
+        if key == pygame.K_r:
+            return "restart"
+        action = KEYS[key]
+        state = save_state(sim)
+        frames.frames = []
+        next_obs, reward, terminated, truncated, info = env.step(action)
+        decisions.append(dict(step=step, action=action, obs=obs.tolist(), reward=float(reward),
+                              next_obs=next_obs.tolist(), terminated=bool(terminated), state=state))
+        window.play(frames.frames, _observation_panel(env, next_obs, action, step),
+                    [(title, WHITE), (f"You chose {names[action]}", YELLOW), HELP])
+        obs = next_obs
+        if info["crashed"]:
+            window.show(env.render(), panel, [(title, WHITE), ("You crashed.  R try again   S skip   Q quit", RED), HELP])
+            key = window.key()
+            while key not in (pygame.K_r, pygame.K_s, pygame.K_q):
+                key = window.key()
+            return {pygame.K_r: "restart", pygame.K_s: "skip", pygame.K_q: "quit"}[key]
+        if terminated or truncated:
+            break
+    window.show(env.render(), panel, [(title, WHITE), ("Got through. Saved.  Any key for the next crash", GREEN), HELP])
+    window.key()
+    return dict(layout=start["layout"], crash_step=crash_at, start_step=take_over,
+                lead_up_actions=start["actions"][:take_over], decisions=decisions)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("run_dir", type=Path, help="The run whose model crashed (its precrash.json is used).")
+    parser.add_argument("--model", type=Path, help="Its .zip, for --hint. Defaults to the run's model.zip.")
+    parser.add_argument("--precrash", type=Path, help="Pre-crash starts. Defaults to <run>/precrash.json.")
+    parser.add_argument("--split", default="train", choices=["train", "heldout"])
+    parser.add_argument("--after", type=int, default=3, help="Decisions to drive past where the model crashed.")
+    parser.add_argument("--hint", action="store_true", help="Show the move the model would make.")
+    args = parser.parse_args()
+
+    starts = json.loads((args.precrash or args.run_dir / "precrash.json").read_text())[args.split]
+    out = args.run_dir / "corrections.json"
+    saved = json.loads(out.read_text()) if out.exists() else dict(split=args.split, corrections=[], skipped=[])
+    done = {c["layout"] for c in saved["corrections"]} | set(saved["skipped"])
+    todo = [s for s in starts if s["layout"] not in done]
+    model = load_best(args.run_dir, args.model or args.run_dir / "model.zip") if args.hint else None
+    print(f"{len(saved['corrections'])} corrected and {len(saved['skipped'])} skipped so far; {len(todo)} to go.")
+
+    window = Window()
+    for i, start in enumerate(todo):
+        while True:
+            result = correct(window, model, start, args.after, args.hint, f"{len(done) + i + 1} of {len(starts)}")
+            if result != "restart":
+                break
+        if result == "quit":
+            break
+        if result == "skip":
+            saved["skipped"].append(start["layout"])
+        else:
+            saved["corrections"].append(result)
+        out.write_text(json.dumps(saved) + "\n", encoding="utf-8")
+    pygame.quit()
+    print(f"{len(saved['corrections'])} corrected, {len(saved['skipped'])} skipped, saved in {out}")
+
+
+if __name__ == "__main__":
+    main()
