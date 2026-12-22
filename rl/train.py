@@ -155,6 +155,7 @@ def _write_run_log(
     learning_rate = model.learning_rate
     hyperparameters = {
         **config.ALGORITHMS[algo]["kwargs"],
+        "policy_kwargs": model.policy_kwargs,  # the network it really has, from --net-arch or a resumed model
         "learning_rate": learning_rate.start if callable(learning_rate) else learning_rate,
         "gamma": model.gamma,
     }
@@ -355,6 +356,7 @@ def train(
     demo_batch: int = 4,
     margin: float = 0.8,
     margin_weight: float = 1.0,
+    net_arch: list[int] | None = None,
 ) -> Path:
     settings = config.ALGORITHMS[algo]
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -409,6 +411,8 @@ def train(
         overrides["target_update_interval"] = target_update_interval
     if buffer_size is not None:
         overrides["buffer_size"] = buffer_size
+    if net_arch is not None:
+        overrides["policy_kwargs"] = dict(net_arch=net_arch)
     if resume:
         model = MODELS[algo].load(resume, env=env, device="cpu", custom_objects=overrides)
         model.set_random_seed(seed)
@@ -596,6 +600,8 @@ if __name__ == "__main__":
     parser.add_argument("--demo-batch", type=int, default=4, help="Corrections added to each training batch. Defaults to 4.")
     parser.add_argument("--margin", type=float, default=0.8, help="How far the teacher's move must lead. Defaults to 0.8.")
     parser.add_argument("--margin-weight", type=float, default=1.0, help="The margin loss's weight against the TD loss. Defaults to 1.")
+    parser.add_argument("--net-arch", type=int, nargs="+",
+                        help="Hidden layer sizes, like 64 64. Defaults to config.py's 256 256. DQN from scratch only.")
     parser.add_argument("--seed", type=int, help="Repeat a setting with different seeds to see how much is luck.")
     parser.add_argument("--resume", type=Path, help="A saved .zip to continue from. Sets the algorithm too.")
     parser.add_argument("--name", required=True, help="Short label for the folder, like penalty10.")
@@ -625,6 +631,8 @@ if __name__ == "__main__":
     if algo != "dqn" and any(option is not None for option in dqn_only):
         parser.error("--exploration-fraction, --exploration-final-eps, --target-update-interval and "
                      "--buffer-size only apply to DQN")
+    if args.net_arch and (algo != "dqn" or args.resume):
+        parser.error("--net-arch only applies to DQN runs from scratch: a resumed model keeps its network")
     if args.corrections and algo != "dqn":
         parser.error("--corrections only applies to DQN")
     if args.hard_layouts and args.precrash:
@@ -634,5 +642,5 @@ if __name__ == "__main__":
         args.resume, args.seed, args.gamma, args.exploration_fraction, args.target_update_interval,
         args.buffer_size, args.record, args.hard_layouts, args.hard_fraction, args.precrash,
         args.exploration_final_eps, args.learning_rate_final, args.corrections, args.demo_batch, args.margin,
-        args.margin_weight,
+        args.margin_weight, net_arch=args.net_arch,
     )
