@@ -2,7 +2,7 @@
 
 Each crash is a pre-crash start from evaluate.py --save-precrash. The window
 plays the model's last few decisions before the start point, then hands you the
-car `--lead` decisions (10 by default) before it crashed. Pick a move for each decision:
+car `--lead` decisions (15 by default) before it crashed. Pick a move for each decision:
 
     left / right arrow  change lane      up arrow    faster
     down arrow          slower           space       keep going (idle)
@@ -174,7 +174,7 @@ def main() -> None:
     parser.add_argument("--model", type=Path, help="Its .zip, for --hint. Defaults to the run's model.zip.")
     parser.add_argument("--precrash", type=Path, help="Pre-crash starts. Defaults to <run>/precrash.json.")
     parser.add_argument("--split", default="train", choices=["train", "heldout"])
-    parser.add_argument("--lead", type=int, default=10, help="Decisions before the model's crash that you take over.")
+    parser.add_argument("--lead", type=int, default=15, help="Decisions before the model's crash that you take over.")
     parser.add_argument("--after", type=int, default=3, help="Decisions to drive past where the model crashed.")
     parser.add_argument("--crash", type=int, nargs="+", help="Crash numbers to do (again), as the window shows them.")
     parser.add_argument("--list", action="store_true", help="List every crash and whether it's corrected, skipped or not done.")
