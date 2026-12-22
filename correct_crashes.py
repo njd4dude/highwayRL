@@ -2,7 +2,7 @@
 
 Each crash is a pre-crash start from evaluate.py --save-precrash. The window
 plays the model's last few decisions before the start point, then hands you the
-car PRECRASH_LEAD decisions before it crashed. Pick a move for each decision:
+car `--lead` decisions (10 by default) before it crashed. Pick a move for each decision:
 
     left / right arrow  change lane      up arrow    faster
     down arrow          slower           space       keep going (idle)
@@ -101,13 +101,13 @@ def save_state(sim) -> str:
     return base64.b64encode(state).decode()
 
 
-def correct(window: Window, model, start: dict, after: int, hint: bool, number: str) -> str | dict:
+def correct(window: Window, model, start: dict, lead: int, after: int, hint: bool, number: str) -> str | dict:
     """Drive one crash. Returns the saved record, or 'skip', 'quit' or 'restart'."""
     env, frames = window.env, window.frames
     obs, _info = env.reset(seed=start["layout"])
     sim = env.unwrapped
     names = sim.action_type.actions
-    take_over = start["start_step"]
+    take_over = max(0, start["crash_step"] - lead)  # the actions run right up to the crash
     crash_at = start["crash_step"]
     lead_up = max(0, take_over - config.PRECRASH_CONTEXT)
     title = f"Crash {number}: layout {start['layout']}, the model crashed at decision {crash_at}"
@@ -170,6 +170,7 @@ def main() -> None:
     parser.add_argument("--model", type=Path, help="Its .zip, for --hint. Defaults to the run's model.zip.")
     parser.add_argument("--precrash", type=Path, help="Pre-crash starts. Defaults to <run>/precrash.json.")
     parser.add_argument("--split", default="train", choices=["train", "heldout"])
+    parser.add_argument("--lead", type=int, default=10, help="Decisions before the model's crash that you take over.")
     parser.add_argument("--after", type=int, default=3, help="Decisions to drive past where the model crashed.")
     parser.add_argument("--hint", action="store_true", help="Show the move the model would make.")
     args = parser.parse_args()
@@ -185,7 +186,7 @@ def main() -> None:
     window = Window()
     for i, start in enumerate(todo):
         while True:
-            result = correct(window, model, start, args.after, args.hint, f"{len(done) + i + 1} of {len(starts)}")
+            result = correct(window, model, start, args.lead, args.after, args.hint, f"{len(done) + i + 1} of {len(starts)}")
             if result != "restart":
                 break
         if result == "quit":
