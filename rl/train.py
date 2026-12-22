@@ -64,7 +64,7 @@ from stable_baselines3.common.logger import configure
 from stable_baselines3.common.buffers import ReplayBuffer
 from stable_baselines3.common.save_util import load_from_pkl
 from rl.demos import DemoDQN, load_corrections
-from tools.about import about_from_log, write_about
+from tools.about import about_from_log, describe_folders, write_about
 import numpy as np
 
 from rl.evaluate import (
@@ -488,6 +488,7 @@ def train(
     _write_run_log(run_dir, model, algo, seconds, results, hypothesis, change, seed, hard_note, teacher_note)
     _add_experiment(run_dir, results, hypothesis, change)
     about_from_log(run_dir)
+    describe_folders()  # its group, chain and branch folders
     print(f"Saved models to {run_dir}")
     return run_dir
 
