@@ -180,6 +180,14 @@ scoring noise; "one run" means a single run each, so it could be luck.
   slower driving in episodes it finished (1,141 m against 1,167 m). The
   planner is only a floor for the best possible distance: the model went
   farther on 11 of the 100 layouts, so a deeper search would do better.
+- **Letting the car slow below 20 m/s didn't cut crashes (one run).**
+  highway-env's car only steps between target speeds 20, 25 and 30 m/s by
+  default, so it can't slow for traffic below 20. `--target-speeds 0 5 10 15
+  20 25 30`, from scratch to 500k on the base chain's settings: `best_model.zip`
+  16% and 1,044 m on the 1,000 unseen layouts, `model.zip` 37% and 930 m,
+  against the base chain's 500k `model.zip` at 17% and 1,051 m. It used the
+  lower speeds (below 20 m/s in 33 of the first 100 layouts) but crashed as
+  often.
 
 **Carried over from highway-v0, not yet retested here**
 
