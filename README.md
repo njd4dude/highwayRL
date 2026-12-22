@@ -22,15 +22,15 @@ compare with the new ones. `evaluate.py` scores each run on the env its `run.txt
 
 ## Setup
 
-This folder has its own venv, separate from the one at the repo root:
+Set up its venv, with the package versions it was developed on in `requirements-lock.txt`:
 
 ```bash
 py -3.11 -m venv venv
 venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-lock.txt   # or requirements.txt for the latest versions
 ```
 
-Run commands from `highwayRL/`.
+Run commands from the repo's top folder.
 
 ## Usage
 
