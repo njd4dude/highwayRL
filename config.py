@@ -144,10 +144,11 @@ def reward_group(env_config: dict) -> str:
     Each env has its own folder (ENV_FOLDERS), since highway-fast-v0's scores don't
     compare with highway-v0's. Inside it, reward curves only compare between runs
     with the same reward and decisions a second, so those set the group:
-    normalizing, then each change. {} is norm_crash1, and no normalizing with a
-    -2 crash is raw_crash2. The observation doesn't change the reward, so it's left out.
+    norm_ if the reward is normalized (left out when it isn't, as in current runs),
+    the crash penalty, then each other change. {} is
+    norm_crash1, and no normalizing with a -2 crash is crash2. The observation doesn't change the reward, so it's left out.
     """
-    parts = ["norm" if env_config.get("normalize_reward", True) else "raw"]
+    parts = ["norm"] if env_config.get("normalize_reward", True) else []
     parts.append(f"crash{abs(env_config.get('collision_reward', -1)):g}")
     if env_config.get("high_speed_reward", 0.4) != 0.4:
         parts.append(f"speed{env_config['high_speed_reward']:g}")

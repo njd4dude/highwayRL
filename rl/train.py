@@ -30,7 +30,7 @@ settings (config.py's ENV_CONFIG is only for new runs); options such as
 before that was saved, start with an empty buffer.
 
 Runs are grouped by env, then reward, in `runs/<env>/<reward group>/`, such as
-`fast_highway/raw_crash2`, so `tensorboard --logdir runs/fast_highway/raw_crash2`
+`fast_highway/crash2`, so `tensorboard --logdir runs/fast_highway/crash2`
 only shows reward curves that compare.
 A resumed run goes in the same chain folder as the run it continues, so
 `tensorboard --logdir runs/<env>/<group>/<chain>` shows the whole lineage from step 0.
