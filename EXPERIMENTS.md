@@ -197,6 +197,12 @@ scoring noise; "one run" means a single run each, so it could be luck.
   against the base chain's 500k `model.zip` at 17% and 1,051 m. It used the
   lower speeds (below 20 m/s in 33 of the first 100 layouts) but crashed as
   often.
+- **Two decisions a second was about level with one (one run).** From
+  scratch to the same 500,000 s of driving, with everything counted in steps
+  doubled (1M steps, 30k buffer, target updates every 100) and gamma 0.894:
+  `best_model.zip` 16% and 1,069 m at 29.4 m/s on the 1,000 unseen layouts,
+  `model.zip` 24% and 1,032 m, against the base chain's 500k `model.zip` at 17%
+  and 1,051 m at 29.0 m/s. A little faster, same crashes, within noise.
 
 **Carried over from highway-v0, not yet retested here**
 
