@@ -17,7 +17,8 @@ On the first 100 unseen layouts (seeds 2,000,000 to 2,000,099):
 |---|---|---|---|---|
 | `stack/lookahead.py`, perfect foresight | yes (exact simulator copies) | no | 0% | 1,167 m |
 | `stack/lookahead.py --predict constant` | no: every other car keeps its speed and heading | no | 6% | 1,104 m |
-| Best RL model (round 1, 580k, `model.zip`) | no | yes (DQN) | 7% | 1,094 m |
+| RL, round 1 (580k, `model.zip`) | no | yes (DQN) | 7% | 1,094 m |
+| Top RL model on the 1,000 unseen layouts (round 3, 900k, `best_model.zip`) | no | yes (DQN) | 12% | 1,073 m |
 
 All 6 constant-velocity crashes came in the first 10 decisions, when traffic
 is still bunching and braking. With perfect prediction the same planner didn't
