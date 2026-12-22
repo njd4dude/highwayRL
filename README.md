@@ -67,6 +67,7 @@ Everything from a run stays in its folder:
 
 ```
 runs/<env>/<reward group>/<timestamp>_<algo>_<name>/
+    about.txt           in short: what the run is, why, and how it did
     run.txt             hypothesis, change, settings, final eval
     eval.txt            every evaluate.py score
     videos/             replays
@@ -115,6 +116,7 @@ distance curves compare across every group of the same env.
 | **`tools/`** | **Helpers** |
 | `tools/compare_videos.py` | Plays two models' pre-crash videos side by side, per start and all in one |
 | `tools/try_env.py` | Plays random actions, to check the install |
+| `tools/about.py` | Rewrites each run's `about.txt` from `docs/RUN_LOG.md`, after you fill in conclusions |
 | **`docs/`** | **Results** |
 | `docs/EXPERIMENTS.md` | Best model, findings, open questions and the ranking |
 | `docs/EXPERIMENTS_highway_v0.md` | The same for the highway-v0 runs before 2026-12-10, frozen |
