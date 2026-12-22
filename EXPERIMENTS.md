@@ -101,12 +101,17 @@ scoring noise; "one run" means a single run each, so it could be luck.
   12% at 10% and 11% at 20%. Distance stayed between 1,035 and 1,085 m, near the
   500k start's 1,065 m: fewer crashes, slightly slower driving. All three levelled
   off by about 580k. See `PRECRASH_STARTS.md`.
-- **Pre-crash starts did part of the work (one run each).** 10% exploration
+- **Pre-crash starts may have done part of the work (one run each).** 10% exploration
   and -5 crash without pre-crash starts, from the same 500k model: 15 to 17%
   crashes and 1,022 to 1,035 m at 540k to 580k (best_model.zip 12%, 1,065 m),
   no better than the 500k start, against 9 to 12% and 1,049 to 1,071 m with
   them. From the 500k model's 37 held-out pre-crash starts, 49 to 62% crashed
-  without, 35 to 43% with.
+  without, 35 to 43% with. But on the 1,000 unseen layouts (scored
+  2026-12-22) the gap is within checkpoint noise: without, `best_model.zip`
+  13% and 1,051 m and `model.zip` 23% and 1,004 m; with, `model.zip` 10% and
+  1,064 m and `best_model.zip` 15% and 1,036 m. Averaged over both models,
+  18% against 12.5%, but a run's two models differ by 5 to 10 points, so
+  this needs more seeds to call.
 - **A higher speed reward traded a little safety for speed, within noise
   (one run and a control).** 0.6 at full speed instead of 0.4, from the falling
   learning rate model to 900k: 14% and 1,072 m at 29.1 m/s (`model.zip`: 15%,
@@ -225,8 +230,11 @@ The same 1,000 layouts (seeds 2,000,000 to 2,000,999), 40 s episodes, scored
 | Round 2, 740k combined (`20261214_152649_…`), `model.zip` | 1056 m | 14% | 28.7 m/s |
 | Falling learning rate, 740k, `best_model.zip` | 1051 m | 12% | 28.6 m/s |
 | 500k, before pre-crash starts (`base/20261210_183135_…`), `model.zip` | 1051 m | 17% | 29.0 m/s |
+| No pre-crash starts (control), 580k 10% exploration -5 crash (`eps10-crash5/20261214_154355_…`), `best_model.zip` | 1051 m | 13% | 28.6 m/s |
 | Round 1 continued, 740k 10% exploration, `model.zip` | 1041 m | 16% | 28.7 m/s |
+| Round 1, 580k 10% exploration, `best_model.zip` | 1036 m | 15% | 28.6 m/s |
 | Round 3, 900k, `model.zip` | 1035 m | 20% | 29.1 m/s |
+| No pre-crash starts (control), 580k, `model.zip` | 1004 m | 23% | 28.7 m/s |
 
 ### Fixed-layout scores
 
