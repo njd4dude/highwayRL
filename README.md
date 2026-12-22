@@ -36,7 +36,7 @@ with `python -m`, such as `python -m rl.train` for `rl/train.py`.
 ## Usage
 
 ```bash
-python -m tools.try_env           # random actions, saves a video to runs/baselines/
+python -m tools.try_env           # random actions, saves a video to runs/highway_v0/baselines/
 python -m tools.try_env --watch   # same, in a window
 
 # train DQN, or PPO with --algo ppo
@@ -76,10 +76,11 @@ runs/<env>/<reward group>/<timestamp>_<algo>_<name>/
     tb/, checkpoints/
 ```
 
-`runs/baselines/` holds the random-agent video and fixed-action scores, and
-`runs/lookahead/` the planner's results. Trained runs are split first by env,
-since scores don't compare between them: `runs/fast_highway/` for highway-fast-v0
-(the env since 2026-12-10) and `runs/highway_v0/` for the earlier highway-v0 runs.
+Everything in `runs/` is split first by env, since scores don't compare between
+them: `runs/fast_highway/` for highway-fast-v0 (the env since 2026-12-10) and
+`runs/highway_v0/` for the earlier highway-v0 runs. `runs/fast_highway/lookahead/`
+holds the planner's results, and `runs/highway_v0/baselines/` the random-agent
+video and fixed-action scores.
 Inside an env, runs are grouped by the reward they trained with, so the reward
 curves in one group compare fairly: `tensorboard --logdir runs/fast_highway/raw_crash2`
 shows every run with no normalizing and a -2 crash penalty. The name lists normalizing (`norm` or

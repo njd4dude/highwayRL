@@ -21,8 +21,8 @@ Usage:
 
 Layouts, distance and crash rate are measured the same way as evaluate.py, so the
 scores compare with the models' on the same layouts. Each run makes a folder in
-runs/lookahead/ with every episode's result and actions (to replay as video),
-and adds a line to runs/lookahead/eval.txt.
+runs/<env>/lookahead/ (runs/fast_highway/lookahead/ for highway-fast-v0) with every episode's result and actions (to replay as video),
+and adds a line to that folder's eval.txt.
 """
 import argparse
 import json
@@ -158,7 +158,7 @@ def main():
     args = parser.parse_args()
 
     layouts = list(range(args.seed, args.seed + args.episodes))
-    out = Path("runs/lookahead") / f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_seed{args.seed}_n{args.episodes}"
+    out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "lookahead") / f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_seed{args.seed}_n{args.episodes}"
     out.mkdir(parents=True)
     print(f"Driving {len(layouts)} layouts from {args.seed}, {args.predict} prediction, depth {args.depth}, tail {args.tail}, "
           f"{args.workers} workers -> {out}")
