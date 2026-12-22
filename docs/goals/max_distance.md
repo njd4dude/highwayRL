@@ -19,7 +19,7 @@ scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
 | Driver | First 100 unseen | All 1,000 unseen |
 |---|---|---|
 | Planner with perfect prediction (`stack/lookahead.py`) | 0%, 1,167 m, 29.2 m/s | not run yet |
-| Planner with constant prediction (`--predict constant`) | 6%, 1,104 m, 29.2 m/s | not run yet |
+| Planner with constant-velocity prediction (`--predict constant-velocity`) | 6%, 1,104 m, 29.2 m/s | not run yet |
 | Top RL model: DQN after pre-crash starts (round 3, 900k, `best_model.zip`) | 12%, 1,073 m, 28.6 m/s | 11%, 1,067 m, 28.5 m/s |
 | RL, round 1 (580k, `model.zip`) | 7%, 1,094 m, 28.5 m/s | 10%, 1,064 m, 28.5 m/s |
 
@@ -45,7 +45,7 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
 | Target speeds down to 0 m/s instead of 20 | 16%, 1,044 m | Used the low speeds, crashed as often |
 | 2 decisions a second instead of 1 | 16%, 1,069 m | About level |
 | Planner, perfect prediction | 0%, 1,167 m (first 100) | The bar: what knowing the future is worth |
-| Planner, constant prediction | 6%, 1,104 m (first 100) | Beats RL with no learning. All 6 crashes came in the first 10 decisions and are prediction failures |
+| Planner, constant-velocity prediction | 6%, 1,104 m (first 100) | Beats RL with no learning. All 6 crashes came in the first 10 decisions and are prediction failures |
 | Crash corrections by keyboard, trained with DQfD's margin loss (`rl/correct_crashes.py`, `rl/demos.py`) | Not run yet | 9 crashes corrected so far |
 
 ## What holds distance back now
@@ -55,7 +55,7 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
   has moved it past about 1,065 m.
 - **Planner:** it only looks 3 decisions ahead (plus a 2-decision check), so it
   can't see trouble coming further out. The RL model went farther on 11 of the
-  100 layouts. With constant prediction, its crashes come from the early
+  100 layouts. With constant-velocity prediction, its crashes come from the early
   seconds when traffic is still bunching and braking.
 
 ## Next steps

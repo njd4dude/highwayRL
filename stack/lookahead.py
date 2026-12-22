@@ -17,7 +17,7 @@ Usage (every run needs --hypothesis and --change, as in train.py):
     python -m stack.lookahead --hypothesis "..." --change "..."   # layouts 2,000,000 to 2,000,099, depth 3
     python -m stack.lookahead --episodes 1000 --depth 4 ...
     python -m stack.lookahead --seed 0 --episodes 200 ...  # the 200 fixed layouts
-    python -m stack.lookahead --predict constant ...       # guess other cars keep their speed and heading
+    python -m stack.lookahead --predict constant-velocity ...       # guess other cars keep their speed and heading
 
 Layouts, distance and crash rate are measured the same way as evaluate.py, so the
 scores compare with the models' on the same layouts. Each run makes a folder in
@@ -112,7 +112,7 @@ def plan(sim, state: bytes, depth: int, tail: int) -> tuple[float, int | None]:
 def imagine(sim, state: bytes, predict: str) -> bytes:
     """The world the planner searches: the real one, or a guess at it.
 
-    "perfect" plans on exact copies, so it knows what traffic will do. "constant"
+    "perfect" plans on exact copies, so it knows what traffic will do. "constant-velocity"
     plans on a copy where every other car keeps its current speed and heading, the
     simplest prediction a real car could make: no braking, no reacting to us.
     """
@@ -154,8 +154,8 @@ def main():
     parser.add_argument("--seed", type=int, default=2_000_000, help="First layout (the unseen-layout set by default).")
     parser.add_argument("--depth", type=int, default=3, help="Decisions planned ahead.")
     parser.add_argument("--tail", type=int, default=2, help="Decisions each plan is checked past its end.")
-    parser.add_argument("--predict", choices=["perfect", "constant"], default="perfect",
-                        help="Plan on exact copies (perfect), or guess every other car keeps its speed and heading (constant).")
+    parser.add_argument("--predict", choices=["perfect", "constant-velocity"], default="perfect",
+                        help="Plan on exact copies (perfect), or guess every other car keeps its speed and heading (constant-velocity).")
     parser.add_argument("--workers", type=int, default=config.N_ENVS)
     parser.add_argument("--hypothesis", required=True, help="Why this run: what it should show. Goes in about.txt.")
     parser.add_argument("--change", required=True, help="What this run is, or what differs from the last one. Goes in about.txt.")

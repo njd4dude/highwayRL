@@ -16,7 +16,7 @@ On the first 100 unseen layouts (seeds 2,000,000 to 2,000,099):
 | Driver | Knows the future? | Learning? | Crashes | Distance |
 |---|---|---|---|---|
 | `stack/lookahead.py`, perfect foresight | yes (exact simulator copies) | no | 0% | 1,167 m |
-| `stack/lookahead.py --predict constant` | no: every other car keeps its speed and heading | no | 6% | 1,104 m |
+| `stack/lookahead.py --predict constant-velocity` | no: every other car keeps its speed and heading | no | 6% | 1,104 m |
 | RL, round 1 (580k, `model.zip`) | no | yes (DQN) | 7% | 1,094 m |
 | Top RL model on the 1,000 unseen layouts (round 3, 900k, `best_model.zip`) | no | yes (DQN) | 12% | 1,073 m |
 
@@ -38,7 +38,7 @@ about):
 |---|---|---|---|
 | Perception | Find cars, lanes and obstacles from cameras, lidar and radar | Limited range, noise, missed objects, occlusion (a car hidden behind another), delay | Missing: the planner sees the true state |
 | Tracking | Follow each object over time, estimate its speed | Noisy speeds, especially for objects just seen | Missing |
-| Prediction | Forecast what others will do in the next few seconds | The future is uncertain and has several possibilities | Constant velocity (`--predict constant`) |
+| Prediction | Forecast what others will do in the next few seconds | The future is uncertain and has several possibilities | Constant velocity (`--predict constant-velocity`) |
 | Planning | Choose a trajectory that's safe, makes progress and is comfortable | A compute budget (about 100 ms), safety margins, comfort limits, traffic rules | `stack/lookahead.py`: every 3-move sequence, farthest without crashing |
 | Control | Steer, brake and accelerate to follow the trajectory | Vehicle dynamics, actuator delay | highway-env's car controller |
 
@@ -102,7 +102,7 @@ constraint, and the viewer is how failures get found and understood.
 
 ## Related work in this repo
 
-- `stack/lookahead.py`: the planner (`--predict perfect` or `constant`).
+- `stack/lookahead.py`: the planner (`--predict perfect` or `constant-velocity`).
 - `stack/compare_lookahead.py`: a model and the planner side by side on the model's
   crashes.
 - `rl/correct_crashes.py` and `rl/demos.py`: correct a model's crashes by keyboard,
