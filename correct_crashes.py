@@ -18,6 +18,7 @@ the same states can be shown to a model with a different view). Crashes already
 in the file are skipped, so you can stop and carry on later:
     python correct_crashes.py runs/<run>
     python correct_crashes.py runs/<run> --hint    # also show the move the model would make
+    python correct_crashes.py runs/<run> --redo-skipped    # go back over the ones you skipped
 """
 import argparse
 import base64
@@ -172,6 +173,7 @@ def main() -> None:
     parser.add_argument("--split", default="train", choices=["train", "heldout"])
     parser.add_argument("--lead", type=int, default=10, help="Decisions before the model's crash that you take over.")
     parser.add_argument("--after", type=int, default=3, help="Decisions to drive past where the model crashed.")
+    parser.add_argument("--redo-skipped", action="store_true", help="Go back over the crashes you skipped.")
     parser.add_argument("--hint", action="store_true", help="Show the move the model would make.")
     args = parser.parse_args()
 
@@ -179,22 +181,29 @@ def main() -> None:
     out = args.run_dir / "corrections.json"
     saved = json.loads(out.read_text()) if out.exists() else dict(split=args.split, corrections=[], skipped=[])
     done = {c["layout"] for c in saved["corrections"]} | set(saved["skipped"])
-    todo = [s for s in starts if s["layout"] not in done]
+    if args.redo_skipped:  # only the crashes skipped before, in their usual order
+        todo = [s for s in starts if s["layout"] in set(saved["skipped"])]
+    else:
+        todo = [s for s in starts if s["layout"] not in done]
     model = load_best(args.run_dir, args.model or args.run_dir / "model.zip") if args.hint else None
     print(f"{len(saved['corrections'])} corrected and {len(saved['skipped'])} skipped so far; {len(todo)} to go.")
 
     window = Window()
     for i, start in enumerate(todo):
         while True:
-            result = correct(window, model, start, args.lead, args.after, args.hint, f"{len(done) + i + 1} of {len(starts)}")
+            number = f"skipped {i + 1} of {len(todo)}" if args.redo_skipped else f"{len(done) + i + 1} of {len(starts)}"
+            result = correct(window, model, start, args.lead, args.after, args.hint, number)
             if result != "restart":
                 break
         if result == "quit":
             break
         if result == "skip":
-            saved["skipped"].append(start["layout"])
+            if start["layout"] not in saved["skipped"]:
+                saved["skipped"].append(start["layout"])
         else:
             saved["corrections"].append(result)
+            if start["layout"] in saved["skipped"]:
+                saved["skipped"].remove(start["layout"])
         out.write_text(json.dumps(saved) + "\n", encoding="utf-8")
     pygame.quit()
     print(f"{len(saved['corrections'])} corrected, {len(saved['skipped'])} skipped, saved in {out}")
