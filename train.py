@@ -62,6 +62,7 @@ from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 from stable_baselines3.common.logger import configure
 from stable_baselines3.common.buffers import ReplayBuffer
 from stable_baselines3.common.save_util import load_from_pkl
+from demos import DemoDQN, load_corrections
 import numpy as np
 
 from evaluate import (
@@ -131,6 +132,7 @@ def _write_run_log(
     change: str,
     seed: int | None,
     hard_note: str | None = None,
+    teacher_note: str | None = None,
 ) -> None:
     lines = [
         f"hypothesis: {hypothesis}",
@@ -140,6 +142,7 @@ def _write_run_log(
         f"env_config: {config.ENV_CONFIG}",
         f"seed: {seed}",
         f"hard_layouts: {hard_note}",
+        f"teacher: {teacher_note}",
         f"trained_at: {datetime.now().isoformat(timespec='seconds')}",
         f"total_steps: {model.num_timesteps}",
         f"train_seconds: {seconds:.0f}",
@@ -206,9 +209,15 @@ def _starts_label(path: Path) -> str:
     return f"{label}-{stem}" if stem else label
 
 
+def teacher_label(note: str) -> str:
+    """`teach120` for a run.txt teacher line about 120 corrected crashes."""
+    match = re.search(r"in (\d+) corrected crashes", note)
+    return f"teach{match.group(1)}" if match else "teach"
+
+
 def run_settings(run_dir: Path) -> dict:
     """The settings a run trained with that decide its branch, read from its run.txt."""
-    settings = {"env_config": {}, "starts": None}
+    settings = {"env_config": {}, "starts": None, "teacher": None}
     in_hyperparameters = False
     for line in (run_dir / "run.txt").read_text(encoding="utf-8").splitlines():
         if line.startswith("env_config: "):
@@ -218,6 +227,8 @@ def run_settings(run_dir: Path) -> dict:
             if match:
                 kind = "precrash" if match.group(1) == "pre-crash starts" else "hard"
                 settings["starts"] = (kind, _starts_label(Path(match.group(2))), int(match.group(3)))
+        elif line.startswith("teacher: ") and line != "teacher: None":
+            settings["teacher"] = teacher_label(line.removeprefix("teacher: "))
         elif line == "hyperparameters:":
             in_hyperparameters = True
         elif in_hyperparameters and line.startswith("  "):
@@ -257,6 +268,8 @@ def branch_name(base: dict, settings: dict) -> str:
         else:
             kind, label, percent = settings["starts"]
             tags.append(f"{kind}{percent}-{label}")
+    if settings.get("teacher") != base.get("teacher"):
+        tags.append(settings.get("teacher") or "noteacher")
     tags += [_tag(key, settings.get(key)) for key in BRANCH_HYPERPARAMETERS if settings.get(key) != base.get(key)]
     old, new = base["env_config"], settings["env_config"]
     tags += [_tag(key, new.get(key)) for key in sorted(set(old) | set(new)) if old.get(key) != new.get(key)]
@@ -335,6 +348,10 @@ def train(
     precrash: Path | None = None,
     exploration_final_eps: float | None = None,
     learning_rate_final: float | None = None,
+    corrections: Path | None = None,
+    demo_batch: int = 4,
+    margin: float = 0.8,
+    margin_weight: float = 1.0,
 ) -> Path:
     settings = config.ALGORITHMS[algo]
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -356,6 +373,14 @@ def train(
             ("precrash" if precrash else "hard", _starts_label(starts_file), round(hard_fraction * 100))
             if starts_file else None
         )
+    teacher_note = None
+    if corrections:
+        demos = load_corrections(corrections)
+        n_crashes = len(json.loads(corrections.read_text(encoding="utf-8"))["corrections"])
+        teacher_note = (f"{len(demos['actions'])} decisions in {n_crashes} corrected crashes from {corrections.as_posix()}, "
+                        f"{demo_batch} a batch, margin {margin:g}, weight {margin_weight:g}")
+    if settings_now is not None:
+        settings_now["teacher"] = teacher_label(teacher_note) if teacher_note else None
     folder, resume = _run_folder(resume, settings_now)
     run_dir = folder / f"{stamp}_{algo}_{name}"
     run_dir.mkdir(parents=True)
@@ -403,6 +428,10 @@ def train(
         model.learning_rate = linear_decay(learning_rate or start_rate, learning_rate_final, from_progress)
         model._setup_lr_schedule()
         print(f"Learning rate falls from {model.learning_rate.start:g} to {learning_rate_final:g} over this run")
+    if corrections:  # the same DQN, plus the margin loss on the corrections (see demos.py)
+        model.__class__ = DemoDQN
+        model.set_demos(demos, demo_batch, margin, margin_weight)
+        print(f"Teacher: {teacher_note}")
     model.set_logger(configure(str(run_dir / "tb"), ["stdout", "tensorboard"]))
 
     # These count calls, and each call is one step of every env.
@@ -452,7 +481,7 @@ def train(
     if hard:
         kind = "pre-crash starts" if precrash else "layouts"
         hard_note = f"{len(hard)} {kind} from {(precrash or hard_layouts).as_posix()}, {hard_fraction:.0%} of episodes"
-    _write_run_log(run_dir, model, algo, seconds, results, hypothesis, change, seed, hard_note)
+    _write_run_log(run_dir, model, algo, seconds, results, hypothesis, change, seed, hard_note, teacher_note)
     _add_experiment(run_dir, results, hypothesis, change)
     print(f"Saved models to {run_dir}")
     return run_dir
@@ -545,6 +574,14 @@ if __name__ == "__main__":
         default=config.RECORD,
         help="Which of the final score's episodes get videos: crashes plus a few finished ones (some), or the others.",
     )
+    parser.add_argument(
+        "--corrections",
+        type=Path,
+        help="A corrections.json from correct_crashes.py. Adds DQfD's margin loss on its moves (see demos.py). DQN only.",
+    )
+    parser.add_argument("--demo-batch", type=int, default=4, help="Corrections added to each training batch. Defaults to 4.")
+    parser.add_argument("--margin", type=float, default=0.8, help="How far the teacher's move must lead. Defaults to 0.8.")
+    parser.add_argument("--margin-weight", type=float, default=1.0, help="The margin loss's weight against the TD loss. Defaults to 1.")
     parser.add_argument("--seed", type=int, help="Repeat a setting with different seeds to see how much is luck.")
     parser.add_argument("--resume", type=Path, help="A saved .zip to continue from. Sets the algorithm too.")
     parser.add_argument("--name", required=True, help="Short label for the folder, like penalty10.")
@@ -574,11 +611,14 @@ if __name__ == "__main__":
     if algo != "dqn" and any(option is not None for option in dqn_only):
         parser.error("--exploration-fraction, --exploration-final-eps, --target-update-interval and "
                      "--buffer-size only apply to DQN")
+    if args.corrections and algo != "dqn":
+        parser.error("--corrections only applies to DQN")
     if args.hard_layouts and args.precrash:
         parser.error("use --hard-layouts or --precrash, not both")
     train(
         algo, args.timesteps, args.name, args.hypothesis, args.change, args.learning_rate,
         args.resume, args.seed, args.gamma, args.exploration_fraction, args.target_update_interval,
         args.buffer_size, args.record, args.hard_layouts, args.hard_fraction, args.precrash,
-        args.exploration_final_eps, args.learning_rate_final,
+        args.exploration_final_eps, args.learning_rate_final, args.corrections, args.demo_batch, args.margin,
+        args.margin_weight,
     )
