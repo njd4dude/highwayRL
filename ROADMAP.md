@@ -1,0 +1,106 @@
+# Roadmap: a driver built the way real autonomous vehicles are
+
+The goal is to learn the skills of working on real autonomous vehicles,
+especially debugging them under real-world constraints, by turning this
+project into a small version of a real driving stack. Realism and debugging
+practice matter more here than the best score. Results go in `EXPERIMENTS.md`
+as usual.
+
+## Where we are (2026-12-22)
+
+On the first 100 unseen layouts (seeds 2,000,000 to 2,000,099):
+
+| Driver | Knows the future? | Learning? | Crashes | Distance |
+|---|---|---|---|---|
+| `lookahead.py`, perfect foresight | yes (exact simulator copies) | no | 0% | 1,167 m |
+| `lookahead.py --predict constant` | no: every other car keeps its speed and heading | no | 6% | 1,104 m |
+| Best RL model (round 1, 580k, `model.zip`) | no | yes (DQN) | 7% | 1,094 m |
+
+All 6 constant-velocity crashes came in the first 10 decisions, when traffic
+is still bunching and braking. With perfect prediction the same planner didn't
+crash, so those 6 are prediction failures, not planning failures. That swap
+is the first piece of module-by-module debugging below.
+
+The planner still knows every car's exact position and speed, even far away.
+That is perfect perception, which a real car doesn't have.
+
+## How real driving stacks are organised
+
+Most real systems are built as a chain of modules (fully end-to-end learned
+systems are also emerging, but the modules are still how failures get reasoned
+about):
+
+| Module | Job | Real-world constraints | In this project |
+|---|---|---|---|
+| Perception | Find cars, lanes and obstacles from cameras, lidar and radar | Limited range, noise, missed objects, occlusion (a car hidden behind another), delay | Missing: the planner sees the true state |
+| Tracking | Follow each object over time, estimate its speed | Noisy speeds, especially for objects just seen | Missing |
+| Prediction | Forecast what others will do in the next few seconds | The future is uncertain and has several possibilities | Constant velocity (`--predict constant`) |
+| Planning | Choose a trajectory that's safe, makes progress and is comfortable | A compute budget (about 100 ms), safety margins, comfort limits, traffic rules | `lookahead.py`: every 3-move sequence, farthest without crashing |
+| Control | Steer, brake and accelerate to follow the trajectory | Vehicle dynamics, actuator delay | highway-env's car controller |
+
+## How professionals debug these systems
+
+1. **Blame one module by swapping in perfect data.** Replace one module's
+   output with the truth (perfect perception, perfect prediction) and replay
+   the failure. If it goes away, that module caused it.
+2. **Scenario libraries and regression tests.** Collections of hard
+   situations (cut-ins, sudden braking, merges), rerun after every change to
+   catch fixes that break something else. Our pre-crash starts and held-out
+   crashes are this kind of library.
+3. **Log replay vs closed-loop simulation.** Prediction can be tested on
+   recorded data. Planning has to be tested where other cars react to you,
+   since a planner that looks fine on logs can fail once traffic reacts.
+4. **Standard metrics.** Prediction: ADE and FDE, the average and final error
+   of predicted positions in metres. Planning: collisions, progress, comfort
+   (hard braking, jerk), rule violations. Real fleets also report distance
+   driven between human takeovers.
+5. **Visualisation tools.** Scenes replayed with every module's output drawn
+   on top: what perception saw, predicted paths, the chosen plan, what really
+   happened. Most debugging happens by watching these.
+6. **Safety layers.** A rule-based check on top of the planner that vetoes
+   unsafe plans and falls back to a safe manoeuvre, because prediction is
+   never perfect. Mobileye's published RSS model, which defines safe
+   following distances formally, is one example.
+7. **A data engine.** Find failures, collect many similar cases, label them,
+   retrain, check the fix against the scenario library. The crash-then-correct
+   loop (`correct_crashes.py`) is a small version.
+
+## The plan
+
+Each step keeps the old version available as an option, so results compare.
+
+1. **Perception layer.** A module between the world and the planner that
+   reports only what a sensor would: cars within a range (about 150 m), with
+   noise on position and speed, cars hidden behind others left out, and
+   optionally a short delay. The planner may only use what it reports.
+2. **Debug viewer.** Videos showing, at each decision, what perception
+   reported, the predicted paths, the plan chosen, and what really happened.
+   This is the view a Tesla shows on its screen, and the main debugging tool.
+3. **Triage report.** For each crash, rerun it with perfect perception, then
+   perfect prediction, and report which swap fixes it, so every failure is
+   blamed on a module.
+4. **Prediction metrics.** ADE and FDE of the constant-velocity guess against
+   what cars really did, as the baseline any learned predictor must beat.
+5. **Planner realism.** A safety margin or an RSS-style gap rule, a compute
+   budget (a cap on sequences tried per decision), and a cost for harsh
+   braking.
+6. **Learned prediction.** A network trained on simulator data to predict
+   where cars will be 1 to 3 s ahead, including braking and lane changes,
+   scored with the same metrics and plugged into the planner.
+7. **Learning joins the planner.** The RL model's Q-values judge where each
+   planned trajectory ends up (so the planner can see past 3 s), and its
+   preferred moves guide which sequences to try.
+8. **Scenario suite.** The crash library as a regression test, rerun after
+   every change, with a summary of what got better and what got worse.
+
+Start with step 1, then step 2: perception adds the main real-world
+constraint, and the viewer is how failures get found and understood.
+
+## Related work in this repo
+
+- `lookahead.py`: the planner (`--predict perfect` or `constant`).
+- `compare_lookahead.py`: a model and the planner side by side on the model's
+  crashes.
+- `correct_crashes.py` and `demos.py`: correct a model's crashes by keyboard,
+  and train on rewards plus the corrections (DQfD margin loss). Built and
+  tested; 9 crashes corrected so far, no training run yet.
