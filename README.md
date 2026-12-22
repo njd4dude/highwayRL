@@ -94,7 +94,8 @@ as exploration, gamma, the reward or pre-crash starts) goes in a folder named
 by what differs from `base/`, such as `precrash30-500k-eps10-crash5/`. A resumed
 run keeps its parent's reward unless an option changes it. A run's own reward
 curves can then differ from its chain's group name, so check `run.txt`.
-`rl/train.py` puts each new run in the right place itself. Crash rate, speed and
+`rl/train.py` puts each new run in the right place itself. Every folder in
+`runs/` has an `about.txt` saying in short what it holds. Crash rate, speed and
 distance curves compare across every group of the same env.
 
 ## Files
@@ -116,7 +117,7 @@ distance curves compare across every group of the same env.
 | **`tools/`** | **Helpers** |
 | `tools/compare_videos.py` | Plays two models' pre-crash videos side by side, per start and all in one |
 | `tools/try_env.py` | Plays random actions, to check the install |
-| `tools/about.py` | Rewrites each run's `about.txt` from `docs/RUN_LOG.md`, after you fill in conclusions |
+| `tools/about.py` | Rewrites the `about.txt` in each run folder (from `docs/RUN_LOG.md`, after you fill in conclusions) and in each env, reward group, chain and branch folder |
 | **`docs/`** | **Results** |
 | `docs/EXPERIMENTS.md` | Best model, findings, open questions and the ranking |
 | `docs/EXPERIMENTS_highway_v0.md` | The same for the highway-v0 runs before 2026-12-10, frozen |
