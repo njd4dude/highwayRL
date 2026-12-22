@@ -15,10 +15,13 @@ your moves are saved; if you crash, press R to try again or S to skip.
 Your corrections go to <run>/corrections.json (each decision's observation, your
 move, its reward and the next observation, plus a snapshot of the simulator so
 the same states can be shown to a model with a different view). Crashes already
-in the file are skipped, so you can stop and carry on later:
+in the file are passed over, so you can stop and carry on later. Doing a crash
+again replaces what was saved for it (a skip too):
     python correct_crashes.py runs/<run>
     python correct_crashes.py runs/<run> --hint    # also show the move the model would make
     python correct_crashes.py runs/<run> --redo-skipped    # go back over the ones you skipped
+    python correct_crashes.py runs/<run> --crash 6 12      # do crashes 6 and 12 (again), replacing what was saved
+    python correct_crashes.py runs/<run> --list            # every crash and its status
 """
 import argparse
 import base64
@@ -173,6 +176,8 @@ def main() -> None:
     parser.add_argument("--split", default="train", choices=["train", "heldout"])
     parser.add_argument("--lead", type=int, default=10, help="Decisions before the model's crash that you take over.")
     parser.add_argument("--after", type=int, default=3, help="Decisions to drive past where the model crashed.")
+    parser.add_argument("--crash", type=int, nargs="+", help="Crash numbers to do (again), as the window shows them.")
+    parser.add_argument("--list", action="store_true", help="List every crash and whether it's corrected, skipped or not done.")
     parser.add_argument("--redo-skipped", action="store_true", help="Go back over the crashes you skipped.")
     parser.add_argument("--hint", action="store_true", help="Show the move the model would make.")
     args = parser.parse_args()
@@ -180,8 +185,25 @@ def main() -> None:
     starts = json.loads((args.precrash or args.run_dir / "precrash.json").read_text())[args.split]
     out = args.run_dir / "corrections.json"
     saved = json.loads(out.read_text()) if out.exists() else dict(split=args.split, corrections=[], skipped=[])
+    number = {s["layout"]: i + 1 for i, s in enumerate(starts)}  # the crash number the window shows
+
+    def status(layout: int) -> str:
+        for c in saved["corrections"]:
+            if c["layout"] == layout:
+                return f"corrected, taken over {c['crash_step'] - c['start_step']} decisions before"
+        return "skipped" if layout in saved["skipped"] else "not done"
+
+    if args.list:
+        for s in starts:
+            print(f"crash {number[s['layout']]:>3}  layout {s['layout']}  model crashed at decision {s['crash_step']:>2}  {status(s['layout'])}")
+        return
     done = {c["layout"] for c in saved["corrections"]} | set(saved["skipped"])
-    if args.redo_skipped:  # only the crashes skipped before, in their usual order
+    if args.crash:
+        bad = [n for n in args.crash if not 1 <= n <= len(starts)]
+        if bad:
+            parser.error(f"crash numbers run from 1 to {len(starts)}: {bad}")
+        todo = [starts[n - 1] for n in args.crash]
+    elif args.redo_skipped:  # only the crashes skipped before, in their usual order
         todo = [s for s in starts if s["layout"] in set(saved["skipped"])]
     else:
         todo = [s for s in starts if s["layout"] not in done]
@@ -189,25 +211,25 @@ def main() -> None:
     print(f"{len(saved['corrections'])} corrected and {len(saved['skipped'])} skipped so far; {len(todo)} to go.")
 
     window = Window()
-    for i, start in enumerate(todo):
+    for start in todo:
+        layout = start["layout"]
         while True:
-            number = f"skipped {i + 1} of {len(todo)}" if args.redo_skipped else f"{len(done) + i + 1} of {len(starts)}"
-            result = correct(window, model, start, args.lead, args.after, args.hint, number)
+            result = correct(window, model, start, args.lead, args.after, args.hint, f"{number[layout]} of {len(starts)}")
             if result != "restart":
                 break
         if result == "quit":
             break
+        # A crash done again replaces what was saved for it before.
+        saved["corrections"] = [c for c in saved["corrections"] if c["layout"] != layout]
+        if layout in saved["skipped"]:
+            saved["skipped"].remove(layout)
         if result == "skip":
-            if start["layout"] not in saved["skipped"]:
-                saved["skipped"].append(start["layout"])
+            saved["skipped"].append(layout)
         else:
             saved["corrections"].append(result)
-            if start["layout"] in saved["skipped"]:
-                saved["skipped"].remove(start["layout"])
         out.write_text(json.dumps(saved) + "\n", encoding="utf-8")
     pygame.quit()
     print(f"{len(saved['corrections'])} corrected, {len(saved['skipped'])} skipped, saved in {out}")
-
 
 if __name__ == "__main__":
     main()
