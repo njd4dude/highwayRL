@@ -57,7 +57,7 @@ python -m rl.evaluate --record all       # videos of every scored episode (or cr
 python -m rl.record_video --watch        # watch the newest run live in a window
 
 python -m stack.lookahead                     # the planner on 100 unseen layouts, perfect foresight
-python -m stack.lookahead --predict constant  # guessing other cars keep their speed and heading
+python -m stack.lookahead --predict constant-velocity  # guessing other cars keep their speed and heading
 
 tensorboard --logdir runs   # watch training
 ```
@@ -120,7 +120,7 @@ distance curves compare across every group of the same env.
 | `rl/correct_crashes.py` | Correct a model's crashes by keyboard, saving the moves as demonstrations |
 | `rl/demos.py` | Trains on rewards plus those corrections (DQfD margin loss) |
 | **`stack/`** | **The driving stack from the roadmap** |
-| `stack/lookahead.py` | The planner: tries every 3-move sequence (`--predict perfect` or `constant`) |
+| `stack/lookahead.py` | The planner: tries every 3-move sequence (`--predict perfect` or `constant-velocity`) |
 | `stack/compare_lookahead.py` | A model and the planner side by side on the model's crashes |
 | **`tools/`** | **Helpers** |
 | `tools/compare_videos.py` | Plays two models' pre-crash videos side by side, per start and all in one |

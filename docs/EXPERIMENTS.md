@@ -184,7 +184,7 @@ scoring noise; "one run" means a single run each, so it could be luck.
   planner is only a floor for the best possible distance: the model went
   farther on 11 of the 100 layouts, so a deeper search would do better.
 - **Planning on a simple guess of the future beat the best model (100
-  layouts).** `stack/lookahead.py --predict constant` plans the same way, but in
+  layouts).** `stack/lookahead.py --predict constant-velocity` plans the same way, but in
   copies where every other car keeps its current speed and heading, so it
   doesn't know the future. On the same 100 unseen layouts: 6% crashes and
   1,104 m at 29.2 m/s, against 0% and 1,167 m with perfect foresight and 7% and
