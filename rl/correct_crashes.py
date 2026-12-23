@@ -2,14 +2,16 @@
 
 Each crash is a pre-crash start from evaluate.py --save-precrash. The window
 plays the model's last few decisions before the start point, then hands you the
-car `--lead` decisions (15 by default) before it crashed. Pick a move for each decision:
+car `--lead` decisions before it crashed (by default 15 s: 15 decisions at 1 a second,
+30 at 2). The simulator uses the run's own settings, its decision rate included.
+Pick a move for each decision:
 
     left / right arrow  change lane      up arrow    faster
     down arrow          slower           space       keep going (idle)
     R  restart this crash    S  skip it    Q  save and quit
 
-Each key press plays one decision (1 simulated second). You drive until
-`--after` decisions past the point where the model crashed. If you get through,
+Each key press plays one decision (1 simulated second, or half at 2 a second). You
+drive until `--after` decisions (3 s by default) past the point where the model crashed. If you get through,
 your moves are saved; if you crash, press R to try again or S to skip.
 
 Your corrections go to <run>/corrections.json (each decision's observation, your
@@ -33,12 +35,11 @@ import numpy as np
 import pygame
 
 import config
-from rl.evaluate import load_best
+from rl.evaluate import load_best, trained_env_id, trained_reward
 from rl.record_video import _observation_panel, _table_panel, gym
 
 KEYS = {pygame.K_LEFT: 0, pygame.K_SPACE: 1, pygame.K_RIGHT: 2, pygame.K_UP: 3, pygame.K_DOWN: 4}
 SCALE = 1.5  # the road is drawn at 600 x 150; bigger is easier to read
-FRAME_SECONDS = 1 / config.SIMULATION_FREQUENCY[config.ENV_ID]  # play frames in real time
 
 
 class Frames:
@@ -60,6 +61,7 @@ class Window:
         # One simulator for every crash: closing one would shut pygame, and this window, down.
         self.env = gym.make(config.ENV_ID, render_mode="rgb_array", config=config.ENV_CONFIG)
         self.frames = Frames(self.env)
+        self.frame_seconds = 1 / self.env.unwrapped.config["simulation_frequency"]  # play frames in real time
 
     def show(self, road: np.ndarray, panel: np.ndarray, lines: list[tuple[str, tuple]]) -> None:
         road = pygame.transform.smoothscale(
@@ -83,7 +85,7 @@ class Window:
         for frame in frames:
             self.show(frame, panel, lines)
             pygame.event.pump()
-            pygame.time.wait(int(FRAME_SECONDS * 1000))
+            pygame.time.wait(int(self.frame_seconds * 1000))
 
     @staticmethod
     def key() -> int:
@@ -113,7 +115,7 @@ def correct(window: Window, model, start: dict, lead: int, after: int, hint: boo
     names = sim.action_type.actions
     take_over = max(0, start["crash_step"] - lead)  # the actions run right up to the crash
     crash_at = start["crash_step"]
-    lead_up = max(0, take_over - config.PRECRASH_CONTEXT)
+    lead_up = max(0, take_over - config.PRECRASH_CONTEXT * config.decisions_per_second())
     title = f"Crash {number}: layout {start['layout']}, the model crashed at decision {crash_at}"
 
     # The model's own moves up to the start point: the last few shown, so you see how it got there.
@@ -174,13 +176,17 @@ def main() -> None:
     parser.add_argument("--model", type=Path, help="Its .zip, for --hint. Defaults to the run's model.zip.")
     parser.add_argument("--precrash", type=Path, help="Pre-crash starts. Defaults to <run>/precrash.json.")
     parser.add_argument("--split", default="train", choices=["train", "heldout"])
-    parser.add_argument("--lead", type=int, default=15, help="Decisions before the model's crash that you take over.")
-    parser.add_argument("--after", type=int, default=3, help="Decisions to drive past where the model crashed.")
+    parser.add_argument("--lead", type=int, help="Decisions before the model's crash that you take over. Defaults to 15 s' worth.")
+    parser.add_argument("--after", type=int, help="Decisions to drive past where the model crashed. Defaults to 3 s' worth.")
     parser.add_argument("--crash", type=int, nargs="+", help="Crash numbers to do (again), as the window shows them.")
     parser.add_argument("--list", action="store_true", help="List every crash and whether it's corrected, skipped or not done.")
     parser.add_argument("--redo-skipped", action="store_true", help="Go back over the crashes you skipped.")
     parser.add_argument("--hint", action="store_true", help="Show the move the model would make.")
     args = parser.parse_args()
+    config.ENV_ID = trained_env_id(args.run_dir)  # drive the run's own simulator: its reward and decision rate
+    config.ENV_CONFIG = trained_reward(args.run_dir)
+    args.lead = args.lead or 15 * config.decisions_per_second()
+    args.after = args.after or 3 * config.decisions_per_second()
 
     starts = json.loads((args.precrash or args.run_dir / "precrash.json").read_text())[args.split]
     out = args.run_dir / "corrections.json"
