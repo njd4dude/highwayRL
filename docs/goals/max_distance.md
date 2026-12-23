@@ -20,14 +20,17 @@ scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
 |---|---|---|
 | Planner with perfect prediction (`stack/lookahead.py`) | 0.5% (1 crash), 1,162 m, 29.1 m/s | not run |
 | Planner with constant-velocity prediction (`--predict constant-velocity`) | 5.5% (11 crashes), 1,112 m, 29.1 m/s | not run |
-| Top RL model: DQN after pre-crash starts (round 3, 900k, `best_model.zip`) | 12%, 1,077 m, 28.6 m/s | 11%, 1,067 m, 28.5 m/s |
+| Top RL model: DQN at 2 decisions a second after one round of pre-crash starts (960k, `best_model.zip`) | 9%, 1,113 m, 29.3 m/s | 11%, 1,103 m, 29.3 m/s |
+| Best at 1 decision a second: round 3 of pre-crash starts (900k, `best_model.zip`) | 12%, 1,077 m, 28.6 m/s | 11%, 1,067 m, 28.5 m/s |
 | RL, round 1 (580k, `model.zip`) | 10%, 1,076 m, 28.4 m/s | 10%, 1,064 m, 28.5 m/s |
 
 Each cell is crash rate, mean distance and mean speed, on the first 200 unseen
 layouts (seeds 2,000,000 to 2,000,199), where a crash rate is good to about ±4
 to 5 points. The planners are too slow to score on all 1,000 (about 3 hours
-together), so the 200 compare every driver on the same layouts. The two RL
-models are level on both. On the first 100 alone, round 1 looked much better
+together), so the 200 compare every driver on the same layouts. The two 1 a
+second RL models are level on both. The 2 a second model drives faster (29.3
+against 28.5 m/s), which puts it level in distance with the constant-velocity
+planner, though it crashes more. On the first 100 alone, round 1 looked much better
 (7% against 12%), which shows how much 100 layouts can vary.
 
 The constant-velocity planner has about half the RL models' crashes and goes
@@ -43,7 +46,8 @@ how close it comes.
 
 Every driver here uses highway-env's default controls: 5 moves (`LANE_LEFT`,
 `IDLE`, `LANE_RIGHT`, `FASTER`, `SLOWER`), target speeds of 20, 25 and 30 m/s,
-and 1 decision a second. The results hold for those controls only.
+and 1 decision a second, except the 2 a second RL models (which also simulate
+6 physics frames a second instead of 5). The results hold for those controls only.
 
 ## What's been tried
 
@@ -61,6 +65,7 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
 | Target speeds down to 0 m/s instead of 20 | 16%, 1,044 m | Used the low speeds, crashed as often |
 | 2 decisions a second instead of 1 | 16%, 1,069 m | About level |
 | 2 decisions a second, trained on to 2M steps | 18%, 1,074 m | No better than at 1M |
+| 2 decisions a second + one round of pre-crash starts | 11%, 1,103 m | Farthest RL model: crashes cut as at 1 a second, and faster |
 | Smaller network: 64-64 instead of 256-256 | 23%, 939 m | Clearly worse |
 | Bigger network: 3 layers of 512 instead of 256-256 | 28%, 988 m | Worse, not better. With 64-64, this shows network size isn't what holds RL back |
 | Planner, perfect prediction | 0.5%, 1,162 m (first 200) | The bar: what knowing the future is worth |
@@ -72,7 +77,9 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
 
 - **RL:** about 10% crashes, and about 28.5 m/s against 30, which costs about as
   much distance as the crashes. Neither more reward for speed, more training, a
-  lower learning rate nor a bigger network has moved it past about 1,065 m. It
+  lower learning rate nor a bigger network moved it past about 1,065 m at 1
+  decision a second; deciding 2 times a second plus pre-crash starts reached
+  1,103 m by driving faster (29.3 m/s), with crashes still about 11%. It
   isn't what it sees: in videos of its crashes the car it hit was nearly always
   among its 4 observed cars. It sees slowing traffic ahead and doesn't brake in
   time (see EXPERIMENTS.md).

@@ -17,12 +17,20 @@ in [RUN_LOG.md](RUN_LOG.md), where `rl/train.py` adds new runs.
 
 ## Best model
 
-`fast_highway/crash2/fast-penalty2-lr25-seed1_chain/precrash30-740k-combined-eps10-crash5/20261214_165248_dqn_900k-fast-penalty5-lr25-precrashcomb2-30-eps10-seed1-resumed`:
-1,067 m, 11% crashes, 28.5 m/s on the 1,000 unseen layouts, with
-`best_model.zip` (its `model.zip`: 1,035 m, 20%). It's the 500k model after
-three rounds of pre-crash starts, 10% exploration and a -5 crash reward.
+`fast_highway/crash2_2hz/fast-penalty2-lr25-2hz-seed1_chain/precrash30-1000k-eps10-crash5/20261222_195051_dqn_960k-fast-penalty5-lr25-2hz-precrash30-eps10-seed1`:
+1,103 m, 11% crashes, 29.3 m/s on the 1,000 unseen layouts, with
+`best_model.zip` (its `model.zip`: 1,081 m, 14%). It decides 2 times a second:
+the 2 a second model from scratch, then one round of pre-crash starts (5 s
+before its crashes), 10% exploration and a -5 crash reward. It's about 35 m
+ahead of the best 1 a second models below, from speed, not fewer crashes. One run.
 
-It leads only by luck: on the same 1,000 layouts the model after one round
+The best at 1 decision a second is
+`fast_highway/crash2/fast-penalty2-lr25-seed1_chain/precrash30-740k-combined-eps10-crash5/20261214_165248_dqn_900k-fast-penalty5-lr25-precrashcomb2-30-eps10-seed1-resumed`:
+1,067 m, 11% crashes, 28.5 m/s with `best_model.zip` (its `model.zip`: 1,035 m,
+20%). It's the 500k model after three rounds of pre-crash starts, 10%
+exploration and a -5 crash reward.
+
+It leads the 1 a second models only by luck: on the same 1,000 layouts the model after one round
 (580k, 10% exploration, `model.zip`) scored 1,064 m and 10%, and the previous
 best (740k, 10% exploration, `best_model.zip`) 1,059 m and 11%. What pre-crash
 starts reliably did is cut crashes, from 17% to 10 to 11%; distance has stayed
@@ -263,6 +271,15 @@ scoring noise; "one run" means a single run each, so it could be luck.
   18% and 1,074 m at 29.5 m/s, `model.zip` 24% and 1,031 m. The physics also ran
   6 frames a second instead of 5 so each half-second decision gets exactly 3, so
   this comparison changes the physics a little too.
+- **Pre-crash starts at 2 decisions a second gave the farthest RL model (one
+  run).** One round as at 1 a second: 154 training starts 5 s (10 decisions)
+  before the 2 a second model's crashes on layouts 1,000,000 to 1,000,999, 30% of
+  episodes, 10% exploration, -5 crash, 160k steps (80,000 s) from its
+  `best_model.zip`. On the 1,000 unseen layouts `best_model.zip` 11% and 1,103 m
+  at 29.3 m/s, `model.zip` 14% and 1,081 m; first 200: 9% and 1,113 m. Crashes
+  fell from 16% as they did at 1 a second, to the same level; distance beat the 1
+  a second models by about 35 m because it holds 29.3 m/s against 28.5. 32% of 38
+  held-out starts crashed, against 43% (`best_model.zip`) for round 1 at 1 a second.
 
 **Carried over from highway-v0, not yet retested here**
 
