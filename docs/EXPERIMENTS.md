@@ -339,6 +339,15 @@ scoring noise; "one run" means a single run each, so it could be luck.
   Another 160k on the same 113 starts undid it: `best_model.zip` 15% and 1,078 m,
   `model.zip` 31% and 991 m. So stop each round at about 160k; practising the
   same starts longer makes the model worse, as at 1 a second.
+- **The lower speeds, not the fresh-crash rounds, made the 5% model (one run
+  each).** The same two rounds after round 1 at speeds 20 to 30 (160k on 99 of
+  round 1's own crashes, then 160k on 96 of that model's own crashes on the same
+  layouts, 1,006,000 up): first round `best_model.zip` 14% and 1,094 m
+  (`model.zip` 12%, 1,101 m), second round 14% and 1,082 m (19%, 1,062 m),
+  against 10% then 5% and 1,126 m at speeds 10 to 30. The first round was level
+  at either speed range; the second helped only once braking below 20 m/s was
+  possible and the model had learned the move. One seed each, and training swings
+  a lot (8 to 23% between test drives), so a repeat would firm this up.
 - **Keyboard corrections made it worse than the same training without them (one
   run).** The run above, plus DQfD's margin loss on 1,796 decisions from 104 of
   those 113 crashes, driven by hand at speeds 10 to 30 (4 per batch, margin
