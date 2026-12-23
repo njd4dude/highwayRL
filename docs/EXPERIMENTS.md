@@ -243,6 +243,16 @@ scoring noise; "one run" means a single run each, so it could be luck.
   rate or more steps, so this doesn't show bigger is worse, only that capacity
   isn't the missing piece. It also trained at 116 steps a second on the CPU,
   against about 275 for 64-64.
+- **The top model's crashes aren't from not seeing the car (judged by video).**
+  The 12 crashes of round 3's 900k `best_model.zip` on the first 100 unseen
+  layouts were filmed with the panel of what it saw (2026-12-22). In nearly all,
+  the car it hit was among its 4 observed cars beforehand, so letting it see more
+  cars was dropped. Layout 2,000,063, traced decision by decision: it saw the car
+  it hit from about 50 m away, sped to 30 m/s into slowing traffic, moved into the
+  leftmost lane behind a car down to 15 m/s, then chose LEFT there (a move that
+  does nothing) instead of braking. One decision before the crash every move
+  scored negative. So the crashes are judgment, not perception: it doesn't take a
+  slowing car ahead seriously until it's too late.
 - **Two decisions a second was about level with one (one run).** From
   scratch to the same 500,000 s of driving, with everything counted in steps
   doubled (1M steps, 30k buffer, target updates every 100) and gamma 0.894:

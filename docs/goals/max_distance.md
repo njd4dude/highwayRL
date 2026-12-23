@@ -64,15 +64,17 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
 | Bigger network: 3 layers of 512 instead of 256-256 | 28%, 988 m | Worse, not better. With 64-64, this shows network size isn't what holds RL back |
 | Planner, perfect prediction | 0.5%, 1,162 m (first 200) | The bar: what knowing the future is worth |
 | Planner, constant-velocity prediction | 5.5%, 1,112 m (first 200) | Beats RL with no learning. 9 of 11 crashes came in the first 10 decisions; on the first 100, perfect prediction avoided every one, so they're prediction failures |
+| Seeing more cars than the nearest 4 | Dropped, not run | Crash videos showed the car it hit was nearly always already seen |
 | Crash corrections by keyboard, trained with DQfD's margin loss (`rl/correct_crashes.py`, `rl/demos.py`) | Not run yet | 9 crashes corrected so far |
 
 ## What holds distance back now
 
 - **RL:** about 10% crashes, and about 28.5 m/s against 30, which costs about as
   much distance as the crashes. Neither more reward for speed, more training, a
-  lower learning rate nor a bigger network has moved it past about 1,065 m. The
-  main untested suspect is what it sees: only the 4 nearest cars, mostly none
-  behind, while the planner sees all 20.
+  lower learning rate nor a bigger network has moved it past about 1,065 m. It
+  isn't what it sees: in videos of its crashes the car it hit was nearly always
+  among its 4 observed cars. It sees slowing traffic ahead and doesn't brake in
+  time (see EXPERIMENTS.md).
 - **Planner:** it only looks 3 decisions ahead (plus a 2-decision check), so it
   can't see trouble coming further out. And it only asks whether a plan crashes,
   not how close it comes: its one crash in 200 layouts came from a plan that ended
