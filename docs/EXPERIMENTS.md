@@ -286,6 +286,14 @@ scoring noise; "one run" means a single run each, so it could be luck.
   So at 2 a second the pre-crash starts did the work, not the crash reward,
   exploration or the extra steps. This is the clearest evidence for pre-crash
   starts so far; the 1 a second control's gap was within noise.
+- **A second round at 2 decisions a second made it worse (one run).** Round 1's
+  154 training starts kept, plus 442 from round 1's own crashes on 4,000 layouts
+  (seeds 1,001,000 up), 596 in all; 320k steps (160,000 s) on round 1's
+  `model.zip` with its replay buffer, otherwise the same. On the 1,000 unseen
+  layouts `best_model.zip` 17% and 1,073 m, `model.zip` 16% and 1,068 m, against
+  round 1's 11% and 1,103 m. 24% of 148 held-out starts crashed. As at 1 a second,
+  later rounds didn't add to the first. Each start was drawn only about 3.5 times
+  (7 in round 1), which may be part of why.
 
 **Carried over from highway-v0, not yet retested here**
 

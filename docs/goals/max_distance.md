@@ -67,6 +67,7 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
 | 2 decisions a second, trained on to 2M steps | 18%, 1,074 m | No better than at 1M |
 | 2 decisions a second + one round of pre-crash starts | 11%, 1,103 m | Farthest RL model: crashes cut as at 1 a second, and faster |
 | Same, without the pre-crash starts (control: -5 crash, 10% exploration only) | 21%, 1,044 m | Worse: the pre-crash starts did the work |
+| 2 decisions a second, second round of pre-crash starts (596 starts) | 17%, 1,073 m | Worse than round 1, as at 1 a second |
 | Smaller network: 64-64 instead of 256-256 | 23%, 939 m | Clearly worse |
 | Bigger network: 3 layers of 512 instead of 256-256 | 28%, 988 m | Worse, not better. With 64-64, this shows network size isn't what holds RL back |
 | Planner, perfect prediction | 0.5%, 1,162 m (first 200) | The bar: what knowing the future is worth |
