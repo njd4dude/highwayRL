@@ -302,6 +302,14 @@ scoring noise; "one run" means a single run each, so it could be luck.
   changed nothing: `best_model.zip` 16% and 1,087 m, `model.zip` 12% and
   1,100 m. So it wasn't still adjusting; the longer horizon just didn't help.
   A from-scratch run at gamma 0.9 is the one test left.
+- **50% of episodes from pre-crash starts was no better than 30% (one run).**
+  Round 1 again from the same 800k model, with only the share changed: 0% 21%
+  and 1,044 m, 30% 11% and 1,103 m (`model.zip` 14%, 1,081 m), 50% 15% and
+  1,077 m (`model.zip` 14%, 1,078 m), all `best_model.zip` on the 1,000 unseen
+  layouts. At 50% each start was drawn about 12 times and held-out starts
+  crashed least (21% against 29 to 32%), but overall driving didn't improve.
+  Practising pre-crash moments more makes the model better at those, not at
+  traffic in general.
 
 **Carried over from highway-v0, not yet retested here**
 
