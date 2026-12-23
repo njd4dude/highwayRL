@@ -70,6 +70,7 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
 | 2 decisions a second, second round of pre-crash starts (596 starts) | 17%, 1,073 m | Worse than round 1, as at 1 a second |
 | Round 1 at 2 a second continued with gamma 0.9 a second instead of 0.8 | 16%, 1,083 m (`model.zip` 12%, 1,101 m); 160k more: 16%, 1,087 m (12%, 1,100 m) | Level with round 1, and longer didn't change it |
 | Round 1 at 2 a second with 50% of episodes from pre-crash starts instead of 30% | 15%, 1,077 m (`model.zip` 14%, 1,078 m) | No better than 30%; better only on the held-out starts |
+| Round 1 at 2 a second continued with target speeds 10 to 30 instead of 20 to 30 | 10%, 1,110 m (`model.zip` 16%, 1,070 m) | Level with round 1; it used the low speeds in 16% of episodes |
 | Smaller network: 64-64 instead of 256-256 | 23%, 939 m | Clearly worse |
 | Bigger network: 3 layers of 512 instead of 256-256 | 28%, 988 m | Worse, not better. With 64-64, this shows network size isn't what holds RL back |
 | Planner, perfect prediction | 0.5%, 1,162 m (first 200) | The bar: what knowing the future is worth |
