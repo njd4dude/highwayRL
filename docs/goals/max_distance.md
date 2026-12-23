@@ -63,7 +63,10 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
   much distance as the crashes. Neither more reward for speed nor more training
   has moved it past about 1,065 m.
 - **Planner:** it only looks 3 decisions ahead (plus a 2-decision check), so it
-  can't see trouble coming further out. The RL model went farther on 11 of the
+  can't see trouble coming further out. And it only asks whether a plan crashes,
+  not how close it comes: its one crash in 200 layouts came from a plan that ended
+  its window 30 cm behind a slower car and counted as safe (see EXPERIMENTS.md).
+  A safety margin is the fix to try. The RL model went farther on 11 of the
   100 layouts. With constant-velocity prediction, its crashes come from the early
   seconds when traffic is still bunching and braking.
 
