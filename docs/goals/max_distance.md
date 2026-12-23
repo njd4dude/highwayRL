@@ -60,6 +60,7 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
 | Gamma 0.9 instead of 0.8 | Looked worse | Confounded with a crash reward change |
 | Target speeds down to 0 m/s instead of 20 | 16%, 1,044 m | Used the low speeds, crashed as often |
 | 2 decisions a second instead of 1 | 16%, 1,069 m | About level |
+| 2 decisions a second, trained on to 2M steps | 18%, 1,074 m | No better than at 1M |
 | Smaller network: 64-64 instead of 256-256 | 23%, 939 m | Clearly worse |
 | Bigger network: 3 layers of 512 instead of 256-256 | 28%, 988 m | Worse, not better. With 64-64, this shows network size isn't what holds RL back |
 | Planner, perfect prediction | 0.5%, 1,162 m (first 200) | The bar: what knowing the future is worth |

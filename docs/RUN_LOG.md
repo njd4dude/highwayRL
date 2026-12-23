@@ -716,7 +716,7 @@ reconstructed afterwards from commits and notes, not written before training.
 - **Result:** mean_reward=16.38 +/- 3.61, mean_steps=39.1/40, crash_rate=8%, mean_speed=28.5m/s, mean_distance=1115m (48 episodes)
 - **Conclusion:** Not supported, one run. On 1,000 unseen layouts (seeds 2,000,000 up) best_model.zip scored 16% and 1,044 m at 28.7 m/s and model.zip 37% and 930 m, against the base chain's 500k model.zip at 17% and 1,051 m. Its evals during training were close to the base chain's at the same steps. It did use the new speeds: on the first 100 unseen layouts it went below 20 m/s in 33 episodes (3% of decisions, down to 5.7 m/s), but crashed just as often (17% there).
 
-### fast_highway/crash2_2hz/20261222_113548_dqn_1000k-fast-penalty2-lr25-2hz-seed1
+### fast_highway/crash2_2hz/fast-penalty2-lr25-2hz-seed1_chain/base/20261222_113548_dqn_1000k-fast-penalty2-lr25-2hz-seed1
 
 - **Hypothesis:** Deciding twice a second gives finer control (react within half a second, change speed or lane sooner), so from scratch to the same 500,000 s of driving it crashes less and goes farther on the 1,000 unseen layouts than the base chain's 500k model at once a second (17%, 1,051 m)
 - **Change:** 2 decisions a second instead of 1 (6 physics frames a second, 3 a decision), with everything that counts in steps doubled to keep the same seconds: 1,000,000 steps, 30k buffer, target updates every 100 steps, exploration falling over the first 16k steps, gamma 0.894 (0.8 per second). From scratch in one run, otherwise the base chain's settings: -2 crash, no normalizing, learning rate 2.5e-4, seed 1, target speeds 20, 25, 30
@@ -736,3 +736,10 @@ reconstructed afterwards from commits and notes, not written before training.
 - **Change:** Hidden layers 512, 512, 512 instead of 256, 256, from scratch to 500k in one run, otherwise the base chain's settings: -2 crash, no normalizing, learning rate 2.5e-4, seed 1, exploration falling over the first 8k steps
 - **Result:** mean_reward=15.01 +/- 5.74, mean_steps=35.5/40, crash_rate=21%, mean_speed=28.9m/s, mean_distance=1026m (48 episodes)
 - **Conclusion:** Not supported: the bigger network did worse, not better, one run. On the 1,000 unseen layouts (seeds 2,000,000 up) best_model.zip scored 28% and 988 m at 29.1 m/s and model.zip 33% and 971 m, against the base chain's 500k model.zip at 17% and 1,051 m. It drove a little faster but crashed much more. With 64-64 at 23% and 939 m, 256-256 looks big enough: network size isn't what holds the model back. A bigger network might need its own learning rate or more steps, so this doesn't show bigger is worse, only that it isn't the missing piece. Trained at 116 steps a second on the CPU against about 275 for 64-64.
+
+### fast_highway/crash2_2hz/fast-penalty2-lr25-2hz-seed1_chain/base/20261222_183731_dqn_2000k-fast-penalty2-lr25-2hz-seed1
+
+- **Hypothesis:** The 2-decisions-a-second model was still improving at 1M steps (its test drives were noisy and hadn't levelled off), so another 1M steps (500,000 s more driving) lowers crashes and raises distance on the 1,000 unseen layouts below its best_model.zip's 16% and 1,069 m
+- **Change:** 1,000,000 more steps from the 1M model.zip with its 30k replay buffer, settings unchanged (resumed from runs/fast_highway/crash2_2hz/fast-penalty2-lr25-2hz-seed1_chain/base/20261222_113548_dqn_1000k-fast-penalty2-lr25-2hz-seed1/model.zip)
+- **Result:** mean_reward=32.25 +/- 9.81, mean_steps=71.6/80, crash_rate=25%, mean_speed=29.5m/s, mean_distance=1056m (48 episodes)
+- **Conclusion:** Not supported (one run). On the 1,000 unseen layouts `best_model.zip` (picked at about 1.96M) scored 18% and 1,074 m at 29.5 m/s, `model.zip` 24% and 1,031 m at 29.6 m/s, level with the 1M run's `best_model.zip` (16%, 1,069 m). Its test drives wandered between 900 and 1,061 m through the second 1M and never beat the first half's 1,082 m at 800k.

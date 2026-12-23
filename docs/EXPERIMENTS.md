@@ -259,6 +259,10 @@ scoring noise; "one run" means a single run each, so it could be luck.
   `best_model.zip` 16% and 1,069 m at 29.4 m/s on the 1,000 unseen layouts,
   `model.zip` 24% and 1,032 m, against the base chain's 500k `model.zip` at 17%
   and 1,051 m at 29.0 m/s. A little faster, same crashes, within noise.
+  Training on to 2M steps (1,000,000 s of driving) didn't help: `best_model.zip`
+  18% and 1,074 m at 29.5 m/s, `model.zip` 24% and 1,031 m. The physics also ran
+  6 frames a second instead of 5 so each half-second decision gets exactly 3, so
+  this comparison changes the physics a little too.
 
 **Carried over from highway-v0, not yet retested here**
 
