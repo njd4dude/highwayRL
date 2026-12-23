@@ -49,6 +49,11 @@ CRASH = -10_000.0  # worse than any distance, so any plan that survives beats on
 _env = None  # one simulator per worker process
 
 
+def use_env_config(env_config: dict) -> None:
+    """Set each worker's env settings (workers start fresh, from config.py's)."""
+    config.ENV_CONFIG = env_config
+
+
 def get_env() -> gym.Env:
     global _env
     if _env is None:
@@ -157,12 +162,18 @@ def main():
     parser.add_argument("--predict", choices=["perfect", "constant-velocity"], default="perfect",
                         help="Plan on exact copies (perfect), or guess every other car keeps its speed and heading (constant-velocity).")
     parser.add_argument("--workers", type=int, default=config.N_ENVS)
+    parser.add_argument("--target-speeds", type=float, nargs="+",
+                        help="Speeds FASTER and SLOWER step between, like 0 5 10 15 20 25 30. Defaults to highway-env's 20 25 30.")
     parser.add_argument("--hypothesis", required=True, help="Why this run: what it should show. Goes in about.txt.")
     parser.add_argument("--change", required=True, help="What this run is, or what differs from the last one. Goes in about.txt.")
     args = parser.parse_args()
 
     layouts = list(range(args.seed, args.seed + args.episodes))
-    out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "lookahead") / f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_seed{args.seed}_n{args.episodes}"
+    speeds = ""
+    if args.target_speeds:
+        config.ENV_CONFIG = {**config.ENV_CONFIG, "action": {"type": "DiscreteMetaAction", "target_speeds": args.target_speeds}}
+        speeds = "_speeds" + "-".join(f"{s:g}" for s in args.target_speeds)
+    out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "lookahead") / f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}{speeds}_seed{args.seed}_n{args.episodes}"
     out.mkdir(parents=True)
     write_about(out, args.change, args.hypothesis, more="Running; the result is added when it ends.")
     print(f"Driving {len(layouts)} layouts from {args.seed}, {args.predict} prediction, depth {args.depth}, tail {args.tail}, "
@@ -170,7 +181,7 @@ def main():
 
     started = time.time()
     results = []
-    with Pool(args.workers) as pool:
+    with Pool(args.workers, initializer=use_env_config, initargs=(config.ENV_CONFIG,)) as pool:
         for i, result in enumerate(pool.imap(drive, [(layout, args.depth, args.tail, args.predict) for layout in layouts]), 1):
             results.append(result)
             if i % max(1, len(layouts) // 20) == 0 or i == len(layouts):
