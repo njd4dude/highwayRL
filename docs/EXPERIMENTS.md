@@ -355,7 +355,7 @@ scoring noise; "one run" means a single run each, so it could be luck.
   where the correction held its lane and speed, so the corrections taught a
   general driving style more than crash escapes. The model's score gap between
   its move and the correction's was small (median 0.18), against the 0.8 margin
-  the loss demanded.
+  the loss demanded. See [KEYBOARD_CORRECTIONS.md](KEYBOARD_CORRECTIONS.md).
 
 **Carried over from highway-v0, not yet retested here**
 

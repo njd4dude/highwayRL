@@ -75,7 +75,7 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
 | Round 1 at 2 a second continued with target speeds 10 to 30 instead of 20 to 30 | 10%, 1,110 m (`model.zip` 16%, 1,070 m) | Level with round 1; it used the low speeds in 16% of episodes |
 | That model plus another practice round on 113 of its own fresh crashes | 5%, 1,126 m (`model.zip` 7%, 1,113 m) | Top RL model, beyond noise; why this round worked when round 2 didn't is open |
 | The same, 160k longer on the same starts | 15%, 1,078 m (`model.zip` 31%, 991 m) | Much worse: practising the same starts longer undoes the gain |
-| The same plus keyboard corrections (1,796 decisions from 104 crashes, DQfD margin loss) | 9%, 1,094 m (`model.zip` 11%, 1,098 m) | Worse than without them; it learned the moves but drove worse overall |
+| The same plus keyboard corrections (1,796 decisions from 104 crashes, DQfD margin loss) | 9%, 1,094 m (`model.zip` 11%, 1,098 m) | Worse than without them; it learned the moves but drove worse overall ([KEYBOARD_CORRECTIONS.md](../KEYBOARD_CORRECTIONS.md)) |
 | Smaller network: 64-64 instead of 256-256 | 23%, 939 m | Clearly worse |
 | Bigger network: 3 layers of 512 instead of 256-256 | 28%, 988 m | Worse, not better. With 64-64, this shows network size isn't what holds RL back |
 | Planner, perfect prediction | 0.5%, 1,162 m (first 200) | The bar: what knowing the future is worth |
@@ -119,4 +119,5 @@ works toward this one, since its planner is the strongest driver here.
 
 - [EXPERIMENTS.md](../EXPERIMENTS.md): every finding, the full ranking and training speed
 - [PRECRASH_STARTS.md](../PRECRASH_STARTS.md): the pre-crash starts write-up
+- [KEYBOARD_CORRECTIONS.md](../KEYBOARD_CORRECTIONS.md): the keyboard corrections write-up
 - [RUN_LOG.md](../RUN_LOG.md): every run's hypothesis, change, result and conclusion
