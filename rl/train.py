@@ -281,9 +281,13 @@ def branch_name(base: dict, settings: dict) -> str:
 
 
 def chain_base(chain: Path) -> dict:
-    """Settings of a chain's first run, the one with the fewest steps."""
+    """Settings of a chain's first run: the one in base/ with the fewest steps.
+
+    Only base/ counts when it exists: a branch resumed from an early checkpoint can
+    end on fewer steps than the base run it came from.
+    """
     runs = []
-    for run_txt in chain.rglob("run.txt"):
+    for run_txt in (chain / "base" if (chain / "base").is_dir() else chain).rglob("run.txt"):
         steps = re.search(r"^total_steps: (\d+)$", run_txt.read_text(encoding="utf-8"), re.M)
         runs.append((int(steps.group(1)) if steps else 0, run_txt.parent))
     return run_settings(min(runs)[1])
