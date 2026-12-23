@@ -813,3 +813,10 @@ reconstructed afterwards from commits and notes, not written before training.
 - **Change:** 160,000 more steps on 1280k-fast-penalty5-lr25-2hz-precrash30-eps10-speeds10to30-seed1's model.zip with its replay buffer, settings unchanged: the same 113 pre-crash starts at 30%, speeds 10 to 30, -5 crash, 10% exploration (resumed from runs/fast_highway/crash2_2hz/fast-penalty2-lr25-2hz-seed1_chain/precrash30-1120k-eps10-speeds10-15-20-25-30-crash5/20261223_140251_dqn_1280k-fast-penalty5-lr25-2hz-precrash30-eps10-speeds10to30-seed1/model.zip)
 - **Result:** mean_reward=31.04 +/- 12.63, mean_steps=69.9/80, crash_rate=17%, mean_speed=29.4m/s, mean_distance=1029m (48 episodes)
 - **Conclusion:** Not supported (one run): much worse. On the 1,000 unseen layouts `best_model.zip` scored 15% and 1,078 m, `model.zip` 31% and 991 m, against 5% and 1,126 m (7%, 1,113 m) at 1.28M. 5 of 28 held-out starts crashed (`model.zip` 11). Practising the same 113 starts for another 160k undid the gain, as more practice on the same starts did at 1 a second.
+
+### fast_highway/crash2_2hz/fast-penalty2-lr25-2hz-seed1_chain/precrash30-960k-1001k-eps10-crash5/20261223_152004_dqn_1120k-fast-penalty5-lr25-2hz-precrash30-eps10-fresh99-seed1
+
+- **Hypothesis:** Speed control, step A: the same as the speeds 10-30 run (round 1 + 160k on about 110 of round 1's own fresh crashes) but at speeds 20-30. Paired with step B, it tests whether the speeds or the two fresh-crash rounds made the 5% model
+- **Change:** 160,000 more steps on round 1's model.zip with its replay buffer, 30% of episodes from 99 of round 1's own crashes at speeds 20-30 (layouts 1,001,000 to 1,001,999, from precrash_1001k.json), speeds 20, 25, 30 kept; otherwise as the speeds 10-30 run: -5 crash, 10% exploration (resumed from runs/fast_highway/crash2_2hz/fast-penalty2-lr25-2hz-seed1_chain/precrash30-1000k-eps10-crash5/20261222_195051_dqn_960k-fast-penalty5-lr25-2hz-precrash30-eps10-seed1/model.zip)
+- **Result:** mean_reward=31.47 +/- 10.20, mean_steps=72.9/80, crash_rate=17%, mean_speed=29.4m/s, mean_distance=1071m (48 episodes)
+- **Conclusion:** TODO

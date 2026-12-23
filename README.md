@@ -132,6 +132,7 @@ distance curves compare across every group of the same env.
 | `docs/EXPERIMENTS.md` | Best model, findings, open questions and the ranking |
 | `docs/EXPERIMENTS_highway_v0.md` | The same for the highway-v0 runs before 2026-12-10, frozen |
 | `docs/PRECRASH_STARTS.md` | Write-up of training from pre-crash starts |
+| `docs/KEYBOARD_CORRECTIONS.md` | Write-up of training on crashes corrected by keyboard |
 | `docs/RUN_LOG.md` | Hypothesis, change, result and conclusion of every run |
 
 ## Notes
