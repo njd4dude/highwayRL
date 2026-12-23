@@ -201,16 +201,19 @@ scoring noise; "one run" means a single run each, so it could be luck.
   first 10 decisions (at 2, 2, 2, 3, 3, 3, 3, 6 and 10), the others at 12 and 35.
   All drivers here use the default 5 moves, target speeds 20, 25 and 30 m/s and
   1 decision a second.
-- **The perfect planner's one crash came from a 5-metre choice 6 seconds
-  earlier.** On layout 2,000,199 it crashed at decision 12. Scoring every option
-  along its route: at decision 6 FASTER scored 126 m over its 5-second window and
-  SLOWER 121 m, both safe within the window, so it sped up. By decision 8 every
-  move crashed within the window, braking three times included. Driving it by
-  keyboard (`rl/correct_crashes.py`), copying the planner's first 5 moves and
-  braking at decision 6 instead got through to decision 15. So it's the search's
-  short window, not perfect prediction, that failed: it gives up safety it can't
-  see for a few metres it can. Seeing it probably needs about 7 seconds of look-ahead (untested), or
-  an estimate of where each plan ends up (roadmap step 7).
+- **The perfect planner's one crash came from a 1-centimetre tie, 5 seconds
+  earlier.** On layout 2,000,199 it crashed at decision 12. At decision 7 two
+  moves looked safe within its 5-second window: LANE_LEFT scored 116.415 m and
+  SLOWER 116.404 m, so it changed lanes. A full search from there (every move to
+  decision 15) found LANE_LEFT crashes whatever follows, while SLOWER escapes;
+  after the lane change every move crashed. Speeding up at decision 6 (FASTER
+  126 m against SLOWER 121 m) had left SLOWER as the only escape at decision 7.
+  Driving it by keyboard (`rl/correct_crashes.py`) confirmed both: braking at
+  decision 6, or copying the planner through decision 6 and braking at decision
+  7, got through to decision 15. So it's the search, not prediction, that failed:
+  a 5-second window can't see the consequence, and nothing makes it prefer the
+  move that keeps room when scores tie. A safety margin (roadmap step 5) or an
+  estimate of where each plan ends up (step 7) would address it.
 - **Letting the car slow below 20 m/s didn't cut crashes (one run).**
   highway-env's car only steps between target speeds 20, 25 and 30 m/s by
   default, so it can't slow for traffic below 20. `--target-speeds 0 5 10 15
