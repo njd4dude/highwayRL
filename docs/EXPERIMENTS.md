@@ -298,8 +298,10 @@ scoring noise; "one run" means a single run each, so it could be luck.
   1's `model.zip` with its buffer on the same 154 starts for 160k steps at gamma
   0.949 a decision: `best_model.zip` 16% and 1,083 m, `model.zip` 12% and 1,101 m
   on the 1,000 unseen layouts, level with round 1 (11% and 1,103 m, `model.zip`
-  14% and 1,081 m). Its checkpoints varied less. Resumed rather than from
-  scratch, so the model may not have fully adjusted to the longer horizon.
+  14% and 1,081 m). Its checkpoints varied less. 160k steps more (to 1.28M)
+  changed nothing: `best_model.zip` 16% and 1,087 m, `model.zip` 12% and
+  1,100 m. So it wasn't still adjusting; the longer horizon just didn't help.
+  A from-scratch run at gamma 0.9 is the one test left.
 
 **Carried over from highway-v0, not yet retested here**
 
