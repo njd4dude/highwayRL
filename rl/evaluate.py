@@ -103,13 +103,16 @@ def with_snapshots(starts: list[dict], precrash: Path) -> list[dict]:
     return [{**start, "snapshot": snapshot} for start, snapshot in zip(starts, snapshots)]
 
 
-def precrash_starts(episodes: list[dict], lead: int = config.PRECRASH_LEAD) -> list[dict]:
-    """Pre-crash starts from scored episodes: each crash, `lead` decisions before it.
+def precrash_starts(episodes: list[dict], lead: int | None = None) -> list[dict]:
+    """Pre-crash starts from scored episodes: each crash, `lead` decisions before it
+    (config.precrash_lead() by default: PRECRASH_LEAD seconds at the current decision rate).
 
     Early crashes are kept, unlike for --save-crashes: watching all 33 left out of the
     first set (before step HARD_MIN_STEPS) showed every one could have been avoided.
     A crash within `lead` decisions of the start begins at step 0.
     """
+    if lead is None:
+        lead = config.precrash_lead()
     return [
         dict(
             layout=episode["layout"],
@@ -127,7 +130,7 @@ def split_precrash(starts: list[dict]) -> dict:
     order = np.random.default_rng(config.PRECRASH_SPLIT_SEED).permutation(len(starts))
     held = set(order[: round(len(starts) * config.PRECRASH_HELDOUT)].tolist())
     return dict(
-        lead=config.PRECRASH_LEAD,
+        lead=config.precrash_lead(),
         train=[start for i, start in enumerate(starts) if i not in held],
         heldout=[start for i, start in enumerate(starts) if i in held],
     )
@@ -392,7 +395,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--save-precrash",
         type=Path,
-        help=f"Save pre-crash starts ({config.PRECRASH_LEAD} decisions before each crash) to this .json, "
+        help=f"Save pre-crash starts ({config.PRECRASH_LEAD} s before each crash) to this .json, "
         "split into train and held-out, for train.py --precrash, and film them all into "
         "<run>/precrash/. Use a --seed far from 0, and the --model that will be trained on.",
     )
@@ -416,11 +419,12 @@ if __name__ == "__main__":
     stamp = datetime.now().isoformat(timespec="minutes")
     model_note = f"  model={args.model.as_posix()}" if args.model else ""
     if args.precrash:
-        starts = json.loads(args.precrash.read_text(encoding="utf-8"))[args.split]
+        saved = json.loads(args.precrash.read_text(encoding="utf-8"))
+        starts = saved[args.split]
         results = score_starts(model, starts)
         crashes = sum(episode["crashed"] for episode in results["episodes"])
         result = (
-            f"{crashes} of {len(starts)} crashed ({results['crash_rate']:.0%}) from {config.PRECRASH_LEAD} "
+            f"{crashes} of {len(starts)} crashed ({results['crash_rate']:.0%}) from {saved.get('lead', config.PRECRASH_LEAD)} "
             f"decisions before the original crash, {results['mean_steps']:.1f} decisions on average"
         )
         print(result)

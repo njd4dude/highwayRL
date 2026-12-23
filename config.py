@@ -81,6 +81,11 @@ def decisions_per_second() -> int:
     return ENV_CONFIG.get("policy_frequency", 1)
 
 
+def precrash_lead() -> int:
+    """Decisions between a pre-crash start and its crash, PRECRASH_LEAD seconds at any rate."""
+    return PRECRASH_LEAD * decisions_per_second()
+
+
 def max_episode_steps() -> int:
     return EPISODE_SECONDS * decisions_per_second()
 
@@ -110,10 +115,10 @@ HARD_SEARCH_SEED = 1_000_000
 HARD_MIN_STEPS = 5
 HARD_FRACTION = 0.3  # share of training episodes that start from a hard layout
 # Pre-crash starts (evaluate.py --save-precrash, train.py --precrash) begin an
-# episode PRECRASH_LEAD decisions before a crash the model made, by replaying its
+# episode PRECRASH_LEAD seconds before a crash the model made, by replaying its
 # own actions up to there. A share is held out to test on, never trained on.
 # Their videos start PRECRASH_CONTEXT decisions earlier, to show the lead-up.
-PRECRASH_LEAD = 5
+PRECRASH_LEAD = 5  # seconds: 5 decisions at 1 a second, 10 at 2 (precrash_lead())
 PRECRASH_HELDOUT = 0.2
 PRECRASH_SPLIT_SEED = 0
 PRECRASH_CONTEXT = 3
