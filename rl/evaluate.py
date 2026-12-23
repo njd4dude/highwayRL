@@ -387,6 +387,12 @@ if __name__ == "__main__":
     )
     parser.add_argument("--config-reward", action="store_true", help="Use config.py's reward, not the run's own.")
     parser.add_argument(
+        "--target-speeds",
+        type=float,
+        nargs="+",
+        help="Drive with these target speeds instead of the run's own, like 10 15 20 25 30.",
+    )
+    parser.add_argument(
         "--record",
         choices=RECORD_CHOICES,
         default=config.RECORD,
@@ -397,7 +403,7 @@ if __name__ == "__main__":
         type=Path,
         help=f"Save pre-crash starts ({config.PRECRASH_LEAD} s before each crash) to this .json, "
         "split into train and held-out, for train.py --precrash, and film them all into "
-        "<run>/precrash/. Use a --seed far from 0, and the --model that will be trained on.",
+        "<run>/<the file's name>/. Use a --seed far from 0, and the --model that will be trained on.",
     )
     parser.add_argument("--precrash", type=Path, help="Score from the pre-crash starts in this .json instead.")
     parser.add_argument("--split", choices=["train", "heldout"], default="heldout", help="Which --precrash starts.")
@@ -412,6 +418,8 @@ if __name__ == "__main__":
     config.ENV_ID = trained_env_id(run_dir)
     if not args.config_reward:
         config.ENV_CONFIG = trained_reward(run_dir)
+    if args.target_speeds:
+        config.ENV_CONFIG = dict(config.ENV_CONFIG, action={"type": "DiscreteMetaAction", "target_speeds": args.target_speeds})
     print(f"Scoring {run_dir} over {args.episodes} episodes...")
     if args.model and not args.model.is_file():
         parser.error(f"--model file not found: {args.model}")
@@ -451,7 +459,7 @@ if __name__ == "__main__":
         from rl.record_video import record_precrash
 
         for name in ("train", "heldout"):
-            record_precrash(model, split[name], run_dir / "precrash" / name)
+            record_precrash(model, split[name], run_dir / args.save_precrash.stem / name)  # precrash.json: precrash/
     if args.save_crashes:
         hard = [e["layout"] for e in results["episodes"] if e["crashed"] and e["steps"] >= config.HARD_MIN_STEPS]
         args.save_crashes.write_text(json.dumps(hard) + "\n", encoding="utf-8")
