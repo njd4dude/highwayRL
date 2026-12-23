@@ -336,6 +336,9 @@ scoring noise; "one run" means a single run each, so it could be luck.
   so it isn't a lucky pick. Round 2 at speeds 20 to 30 made things worse, so why
   this round worked is open: it used only fresh crashes (113, not 596 old and new)
   and 160k steps (not 320k), and came after the model learned the lower speeds.
+  Another 160k on the same 113 starts undid it: `best_model.zip` 15% and 1,078 m,
+  `model.zip` 31% and 991 m. So stop each round at about 160k; practising the
+  same starts longer makes the model worse, as at 1 a second.
 - **Keyboard corrections made it worse than the same training without them (one
   run).** The run above, plus DQfD's margin loss on 1,796 decisions from 104 of
   those 113 crashes, driven by hand at speeds 10 to 30 (4 per batch, margin

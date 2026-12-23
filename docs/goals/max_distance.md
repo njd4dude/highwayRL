@@ -74,6 +74,7 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
 | Round 1 at 2 a second with 50% of episodes from pre-crash starts instead of 30% | 15%, 1,077 m (`model.zip` 14%, 1,078 m) | No better than 30%; better only on the held-out starts |
 | Round 1 at 2 a second continued with target speeds 10 to 30 instead of 20 to 30 | 10%, 1,110 m (`model.zip` 16%, 1,070 m) | Level with round 1; it used the low speeds in 16% of episodes |
 | That model plus another practice round on 113 of its own fresh crashes | 5%, 1,126 m (`model.zip` 7%, 1,113 m) | Top RL model, beyond noise; why this round worked when round 2 didn't is open |
+| The same, 160k longer on the same starts | 15%, 1,078 m (`model.zip` 31%, 991 m) | Much worse: practising the same starts longer undoes the gain |
 | The same plus keyboard corrections (1,796 decisions from 104 crashes, DQfD margin loss) | 9%, 1,094 m (`model.zip` 11%, 1,098 m) | Worse than without them; it learned the moves but drove worse overall |
 | Smaller network: 64-64 instead of 256-256 | 23%, 939 m | Clearly worse |
 | Bigger network: 3 layers of 512 instead of 256-256 | 28%, 988 m | Worse, not better. With 64-64, this shows network size isn't what holds RL back |
