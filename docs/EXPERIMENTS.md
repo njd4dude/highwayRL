@@ -17,12 +17,18 @@ in [RUN_LOG.md](RUN_LOG.md), where `rl/train.py` adds new runs.
 
 ## Best model
 
-`fast_highway/crash2_2hz/fast-penalty2-lr25-2hz-seed1_chain/precrash30-1000k-eps10-crash5/20261222_195051_dqn_960k-fast-penalty5-lr25-2hz-precrash30-eps10-seed1`:
-1,103 m, 11% crashes, 29.3 m/s on the 1,000 unseen layouts, with
-`best_model.zip` (its `model.zip`: 1,081 m, 14%). It decides 2 times a second:
-the 2 a second model from scratch, then one round of pre-crash starts (5 s
-before its crashes), 10% exploration and a -5 crash reward. It's about 35 m
-ahead of the best 1 a second models below, from speed, not fewer crashes. One run.
+`fast_highway/crash2_2hz/fast-penalty2-lr25-2hz-seed1_chain/precrash30-1120k-eps10-speeds10-15-20-25-30-crash5/20261223_140251_dqn_1280k-fast-penalty5-lr25-2hz-precrash30-eps10-speeds10to30-seed1`:
+1,126 m, 5% crashes, 29.2 m/s on the 1,000 unseen layouts, with
+`best_model.zip` (its `model.zip`: 1,113 m, 7%); first 200: 4%, 1,129 m. It
+decides 2 times a second with target speeds 10 to 30 m/s: the 2 a second model
+from scratch, one round of pre-crash starts (to 960k), 160k steps at speeds 10
+to 30 on round 1's crashes at those speeds, then 160k on 113 of its own fresh
+crashes. 10% exploration, -5 crash. One run.
+
+The previous best, round 1 at 2 a second
+(`fast_highway/crash2_2hz/fast-penalty2-lr25-2hz-seed1_chain/precrash30-1000k-eps10-crash5/20261222_195051_dqn_960k-fast-penalty5-lr25-2hz-precrash30-eps10-seed1`),
+scored 1,103 m and 11% (`model.zip` 1,081 m, 14%), about 35 m ahead of the
+best 1 a second models below, from speed, not fewer crashes.
 
 The best at 1 decision a second is
 `fast_highway/crash2/fast-penalty2-lr25-seed1_chain/precrash30-740k-combined-eps10-crash5/20261214_165248_dqn_900k-fast-penalty5-lr25-precrashcomb2-30-eps10-seed1-resumed`:
@@ -322,6 +328,23 @@ scoring noise; "one run" means a single run each, so it could be luck.
   overall; it got better only at its practised starts (7 of 28 held out crashed,
   against all 28 for round 1). A from-scratch run with them is untested at 2 a
   second.
+- **Another practice round on the speeds 10 to 30 model's own crashes gave the
+  best RL model (one run).** 160k steps from its `model.zip` with 30% of episodes
+  from 113 of its own crashes (layouts 1,006,000 up): `best_model.zip` 5% and
+  1,126 m at 29.2 m/s, `model.zip` 7% and 1,113 m, on the 1,000 unseen layouts;
+  first 200 4% and 1,129 m. Both models are far below any earlier run (10 to 16%),
+  so it isn't a lucky pick. Round 2 at speeds 20 to 30 made things worse, so why
+  this round worked is open: it used only fresh crashes (113, not 596 old and new)
+  and 160k steps (not 320k), and came after the model learned the lower speeds.
+- **Keyboard corrections made it worse than the same training without them (one
+  run).** The run above, plus DQfD's margin loss on 1,796 decisions from 104 of
+  those 113 crashes, driven by hand at speeds 10 to 30 (4 per batch, margin
+  0.8): `best_model.zip` 9% and 1,094 m at 28.7 m/s, `model.zip` 11% and 1,098 m.
+  It learned the moves (agreement with them rose from 62% to 94 to 98%), but its
+  test drives worsened through training (9% to 20% crashes) while the control's
+  didn't, and it drove slower. Each correction was drawn about 350 times, so it
+  may have memorised them at the cost of normal driving. Fewer draws (a smaller
+  margin weight or batch share) are untested.
 
 **Carried over from highway-v0, not yet retested here**
 
