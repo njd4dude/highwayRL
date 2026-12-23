@@ -62,10 +62,11 @@ class Frames:
 
 
 class Window:
-    def __init__(self):
+    def __init__(self, lines: int = 3):
         pygame.init()
         self.font = pygame.font.SysFont("consolas", 18)
         self.screen = None
+        self.line_count = lines  # the most text lines shown so far: the text area keeps that height, so nothing jumps
         # One simulator for every crash: closing one would shut pygame, and this window, down.
         self.env = gym.make(config.ENV_ID, render_mode="rgb_array", config=config.ENV_CONFIG)
         self.frames = Frames(self.env)
@@ -75,7 +76,8 @@ class Window:
         road = pygame.transform.smoothscale(
             pygame.surfarray.make_surface(road.swapaxes(0, 1)), (int(road.shape[1] * SCALE), int(road.shape[0] * SCALE)))
         panel = pygame.surfarray.make_surface(panel[..., :3].swapaxes(0, 1))
-        text_height = 26 * len(lines) + 10
+        self.line_count = max(self.line_count, len(lines))
+        text_height = 26 * self.line_count + 10
         size = (max(road.get_width(), panel.get_width()), road.get_height() + panel.get_height() + text_height)
         if self.screen is None or self.screen.get_size() != size:
             self.screen = pygame.display.set_mode(size)
@@ -239,7 +241,7 @@ def main() -> None:
     model = load_best(args.run_dir, args.model or args.run_dir / "model.zip") if args.hint else None
     print(f"{len(saved['corrections'])} corrected and {len(saved['skipped'])} skipped so far; {len(todo)} to go.")
 
-    window = Window()
+    window = Window(lines=4 if args.hint else 3)  # the hint is a fourth line
     for start in todo:
         layout = start["layout"]
         while True:
