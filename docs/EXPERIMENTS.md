@@ -344,7 +344,15 @@ scoring noise; "one run" means a single run each, so it could be luck.
   test drives worsened through training (9% to 20% crashes) while the control's
   didn't, and it drove slower. Each correction was drawn about 350 times, so it
   may have memorised them at the cost of normal driving. Fewer draws (a smaller
-  margin weight or batch share) are untested.
+  margin weight or batch share) are untested. Checked against the model they
+  trained (replaying each crash from its layout and moves): 903 of the 1,796
+  moves (50%) changed what the car did compared with the model's own choice, and
+  another 474 differed only in name (FASTER at top speed and the like). The
+  commonest real differences were the model changing lane right or speeding up
+  where the correction held its lane and speed, so the corrections taught a
+  general driving style more than crash escapes. The model's score gap between
+  its move and the correction's was small (median 0.18), against the 0.8 margin
+  the loss demanded.
 
 **Carried over from highway-v0, not yet retested here**
 
