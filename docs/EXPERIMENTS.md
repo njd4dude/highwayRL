@@ -316,8 +316,12 @@ scoring noise; "one run" means a single run each, so it could be luck.
   `best_model.zip` 10% and 1,110 m, `model.zip` 16% and 1,070 m, against round
   1's 11% and 1,103 m (14%, 1,081 m). It did learn to go below 20 m/s, in 16 of
   the first 100 unseen episodes (about 1% of decisions). The extra speeds didn't
-  cost distance, but didn't clearly cut crashes either. A from-scratch run with
-  them is untested at 2 a second.
+  cost distance, but didn't clearly cut crashes either. Round 1 itself, driven
+  with speeds 10 to 30 and no retraining, scored the same: `best_model.zip` 10%
+  and 1,103 m, `model.zip` 14% and 1,085 m. So the fine-tune added nothing
+  overall; it got better only at its practised starts (7 of 28 held out crashed,
+  against all 28 for round 1). A from-scratch run with them is untested at 2 a
+  second.
 
 **Carried over from highway-v0, not yet retested here**
 
