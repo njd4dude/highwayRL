@@ -294,6 +294,12 @@ scoring noise; "one run" means a single run each, so it could be luck.
   round 1's 11% and 1,103 m. 24% of 148 held-out starts crashed. As at 1 a second,
   later rounds didn't add to the first. Each start was drawn only about 3.5 times
   (7 in round 1), which may be part of why.
+- **Gamma 0.9 a second instead of 0.8 didn't help (one run).** Continuing round
+  1's `model.zip` with its buffer on the same 154 starts for 160k steps at gamma
+  0.949 a decision: `best_model.zip` 16% and 1,083 m, `model.zip` 12% and 1,101 m
+  on the 1,000 unseen layouts, level with round 1 (11% and 1,103 m, `model.zip`
+  14% and 1,081 m). Its checkpoints varied less. Resumed rather than from
+  scratch, so the model may not have fully adjusted to the longer horizon.
 
 **Carried over from highway-v0, not yet retested here**
 
