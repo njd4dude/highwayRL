@@ -33,6 +33,14 @@ models are level on both. On the first 100 alone, round 1 looked much better
 The constant-velocity planner has about half the RL models' crashes and goes
 about 35 m farther. 9 of its 11 crashes came in the first 10 decisions.
 
+**Why the perfect planner isn't at 0%:** knowing the future only helps as far as
+it looks. Its one crash (layout 2,000,199, decision 12) came from a lane change
+at decision 7 behind a car doing 19.5 m/s, which ours can't slow below (20 m/s is
+its lowest speed). Over its 5-second window the gap shrank to 0.3 m but didn't
+close, so the plan counted as safe, and it beat braking by 1 cm. The cars touched
+one second after the window ended. It only checks whether a plan crashes, not
+how close it comes.
+
 Every driver here uses highway-env's default controls: 5 moves (`LANE_LEFT`,
 `IDLE`, `LANE_RIGHT`, `FASTER`, `SLOWER`), target speeds of 20, 25 and 30 m/s,
 and 1 decision a second. The results hold for those controls only.
