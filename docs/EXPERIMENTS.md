@@ -233,12 +233,16 @@ scoring noise; "one run" means a single run each, so it could be luck.
   against the base chain's 500k `model.zip` at 17% and 1,051 m. It used the
   lower speeds (below 20 m/s in 33 of the first 100 layouts) but crashed as
   often.
-- **A 64-64 network did clearly worse than 256-256 (one run).** From scratch
-  to 500k on the base chain's settings with hidden layers of 64 instead of 256
-  (about 6,100 weights against 73,700): `best_model.zip` 23% and 939 m at 26.9
-  m/s on the 1,000 unseen layouts, `model.zip` 33% and 934 m, against 16 to 17%
-  and 1,044 to 1,069 m for 256-256 runs. So size matters at least up to 256; a
-  bigger network is the test of whether 256 is enough.
+- **Network size isn't what holds the model back: 256-256 did better than
+  both smaller and bigger (one run each).** From scratch to 500k on the base
+  chain's settings: 64-64 (about 6,100 weights) scored 23% and 939 m on the
+  1,000 unseen layouts with `best_model.zip` (`model.zip` 33%, 934 m); 3 layers of
+  512 (about 540,000 weights) 28% and 988 m at 29.1 m/s (`model.zip` 33%, 971 m);
+  against 16 to 17% and 1,044 to 1,069 m for 256-256 runs. The bigger network
+  drove a little faster but crashed much more. It might need its own learning
+  rate or more steps, so this doesn't show bigger is worse, only that capacity
+  isn't the missing piece. It also trained at 116 steps a second on the CPU,
+  against about 275 for 64-64.
 - **Two decisions a second was about level with one (one run).** From
   scratch to the same 500,000 s of driving, with everything counted in steps
   doubled (1M steps, 30k buffer, target updates every 100) and gamma 0.894:
