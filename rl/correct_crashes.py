@@ -42,15 +42,23 @@ KEYS = {pygame.K_LEFT: 0, pygame.K_SPACE: 1, pygame.K_RIGHT: 2, pygame.K_UP: 3, 
 SCALE = 1.5  # the road is drawn at 600 x 150; bigger is easier to read
 
 
+SMOOTH = 5  # frames drawn per simulated frame, sliding each car between its positions, so playback runs at about 30 a second
+
+
 class Frames:
-    """Collects the frames highway-env draws between decisions (see record_video.FrameCollector)."""
+    """Collects where every car is at each simulated frame between decisions, to draw
+    them back smoothly (see Window.play). highway-env calls `_capture_frame` for them."""
 
     def __init__(self, env):
         self.env, self.frames = env, []
         env.unwrapped.set_record_video_wrapper(self)
 
+    def state(self) -> dict:
+        """Every car's position and heading now."""
+        return {id(v): (v, v.position.copy(), v.heading) for v in self.env.unwrapped.road.vehicles}
+
     def _capture_frame(self) -> None:
-        self.frames.append(self.env.render())
+        self.frames.append(self.state())
 
 
 class Window:
@@ -81,11 +89,26 @@ class Window:
         self.screen.blit(panel, (0, text_height + road.get_height()))
         pygame.display.flip()
 
-    def play(self, frames: list[np.ndarray], panel: np.ndarray, lines) -> None:
-        for frame in frames:
-            self.show(frame, panel, lines)
-            pygame.event.pump()
-            pygame.time.wait(int(self.frame_seconds * 1000))
+    def play(self, states: list[dict], panel: np.ndarray, lines) -> None:
+        """Draw the simulated frames since `states[0]` in real time, with SMOOTH frames
+        between each pair where every car slides from one position to the next. Only
+        the drawing moves the cars; they're put back exactly where the simulator has them."""
+        now = self.frames.state()
+        states = states + [now]
+        try:
+            for before, after in zip(states, states[1:]):
+                for k in range(1, SMOOTH + 1):
+                    t = k / SMOOTH
+                    for key, (car, p0, h0) in before.items():
+                        if key in after:
+                            _, p1, h1 = after[key]
+                            car.position, car.heading = p0 + (p1 - p0) * t, h0 + (h1 - h0) * t
+                    self.show(self.env.render(), panel, lines)
+                    pygame.event.pump()
+                    pygame.time.wait(int(self.frame_seconds / SMOOTH * 1000))
+        finally:
+            for car, position, heading in now.values():
+                car.position, car.heading = position, heading
 
     @staticmethod
     def key() -> int:
@@ -121,12 +144,12 @@ def correct(window: Window, model, start: dict, lead: int, after: int, hint: boo
     # The model's own moves up to the start point: the last few shown, so you see how it got there.
     for i, action in enumerate(start["actions"][:take_over]):
         if i == lead_up:
-            frames.frames = [env.render()]
+            frames.frames = [frames.state()]
         obs, _r, _t, _tr, _info = env.step(action)
         if i >= lead_up:
             window.play(frames.frames, _observation_panel(env, obs, action, i + 1),
                         [(title, WHITE), (f"The model drives: decision {i + 1}, {names[action]}", GREY), HELP])
-            frames.frames = []
+            frames.frames = [frames.state()]
 
     last = min(crash_at + after, config.max_episode_steps())
     decisions = []
@@ -149,7 +172,7 @@ def correct(window: Window, model, start: dict, lead: int, after: int, hint: boo
             return "restart"
         action = KEYS[key]
         state = save_state(sim)
-        frames.frames = []
+        frames.frames = [frames.state()]
         next_obs, reward, terminated, truncated, info = env.step(action)
         decisions.append(dict(step=step, action=action, obs=obs.tolist(), reward=float(reward),
                               next_obs=next_obs.tolist(), terminated=bool(terminated), state=state))
