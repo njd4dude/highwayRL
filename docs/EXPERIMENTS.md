@@ -280,6 +280,12 @@ scoring noise; "one run" means a single run each, so it could be luck.
   fell from 16% as they did at 1 a second, to the same level; distance beat the 1
   a second models by about 35 m because it holds 29.3 m/s against 28.5. 32% of 38
   held-out starts crashed, against 43% (`best_model.zip`) for round 1 at 1 a second.
+  A control the same in all but the pre-crash starts (-5 crash, 10% exploration,
+  160k steps from the same model) got worse instead: `best_model.zip` 21% and
+  1,044 m, `model.zip` 24% and 1,038 m, and 55% of the held-out starts crashed.
+  So at 2 a second the pre-crash starts did the work, not the crash reward,
+  exploration or the extra steps. This is the clearest evidence for pre-crash
+  starts so far; the 1 a second control's gap was within noise.
 
 **Carried over from highway-v0, not yet retested here**
 
