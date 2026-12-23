@@ -310,6 +310,14 @@ scoring noise; "one run" means a single run each, so it could be luck.
   crashed least (21% against 29 to 32%), but overall driving didn't improve.
   Practising pre-crash moments more makes the model better at those, not at
   traffic in general.
+- **Target speeds down to 10 m/s were level with 20 to 30 (one run).** Round 1's
+  `model.zip` continued 160k steps with target speeds 10, 15, 20, 25, 30, on 110
+  pre-crash starts from its own crashes at those speeds (layouts 1,005,000 up):
+  `best_model.zip` 10% and 1,110 m, `model.zip` 16% and 1,070 m, against round
+  1's 11% and 1,103 m (14%, 1,081 m). It did learn to go below 20 m/s, in 16 of
+  the first 100 unseen episodes (about 1% of decisions). The extra speeds didn't
+  cost distance, but didn't clearly cut crashes either. A from-scratch run with
+  them is untested at 2 a second.
 
 **Carried over from highway-v0, not yet retested here**
 
