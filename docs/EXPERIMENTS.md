@@ -209,7 +209,7 @@ scoring noise; "one run" means a single run each, so it could be luck.
   keyboard (`rl/correct_crashes.py`), copying the planner's first 5 moves and
   braking at decision 6 instead got through to decision 15. So it's the search's
   short window, not perfect prediction, that failed: it gives up safety it can't
-  see for a few metres it can. Seeing it needs about 7 seconds of look-ahead, or
+  see for a few metres it can. Seeing it probably needs about 7 seconds of look-ahead (untested), or
   an estimate of where each plan ends up (roadmap step 7).
 - **Letting the car slow below 20 m/s didn't cut crashes (one run).**
   highway-env's car only steps between target speeds 20, 25 and 30 m/s by
