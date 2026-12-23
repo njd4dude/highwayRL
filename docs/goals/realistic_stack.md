@@ -23,7 +23,15 @@ On the first 200 unseen layouts (seeds 2,000,000 to 2,000,199):
 9 of the 11 constant-velocity crashes came in the first 10 decisions, when
 traffic is still bunching and braking. On the first 100 layouts, perfect
 prediction didn't crash where it did, so those are prediction failures, not
-planning failures. That swap
+planning failures.
+
+**Why the perfect planner isn't at 0%:** knowing the future only helps as far as
+it looks. Its one crash (layout 2,000,199, decision 12) came from a lane change
+at decision 7 behind a car doing 19.5 m/s, which ours can't slow below (20 m/s is
+its lowest speed). Over its 5-second window the gap shrank to 0.3 m but didn't
+close, so the plan counted as safe, and it beat braking by 1 cm. The cars touched
+one second after the window ended. It only checks whether a plan crashes, not
+how close it comes. That swap
 is the first piece of module-by-module debugging below.
 
 The planner still knows every car's exact position and speed, even far away.
