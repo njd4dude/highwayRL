@@ -15,7 +15,7 @@ Each goal has its own page with its status, best results, what's been tried and 
 
 | Goal | Status |
 |---|---|
-| [Drive as far as possible in 40 s](docs/goals/max_distance.md) | Open. RL reached 1,103 m at 2 decisions a second (11% crashes); the planner with perfect prediction goes farther |
+| [Drive as far as possible in 40 s](docs/goals/max_distance.md) | Open. RL reached 1,126 m at 2 decisions a second (5% crashes), past the constant-velocity planner; the planner with perfect prediction goes farther |
 | [A driver built like a real autonomous vehicle stack](docs/goals/realistic_stack.md) | Open, the current focus. Step 1, perception, is next |
 
 ## The task
