@@ -214,6 +214,17 @@ scoring noise; "one run" means a single run each, so it could be luck.
   a 5-second window can't see the consequence, and nothing makes it prefer the
   move that keeps room when scores tie. A safety margin (roadmap step 5) or an
   estimate of where each plan ends up (step 7) would address it.
+  Why the window missed it: after the lane change the car was behind one doing
+  19.4 to 19.7 m/s, and ours can't go below 20 m/s (the lowest target speed). The
+  gap shrank 12.9, 4.9, 1.4, 0.6 then 0.3 m after decisions 7 to 11, the last
+  second the window checks, and hit 0 at decision 12. So the plan ended its
+  window 30 cm behind a slower car and still counted as safe: the planner only
+  asks whether a plan crashes, not how close it comes. A longer window only moves
+  the edge; a penalty for ending close behind a slower car works at any length.
+  With target speeds 0 to 30 (`--target-speeds`) both planners got through this
+  layout, but neither went below 20 m/s: they took a different route, since the
+  extra speeds changed their near-tie scores. That shows how fragile its choices
+  are, not that lower speeds help.
 - **Letting the car slow below 20 m/s didn't cut crashes (one run).**
   highway-env's car only steps between target speeds 20, 25 and 30 m/s by
   default, so it can't slow for traffic below 20. `--target-speeds 0 5 10 15
