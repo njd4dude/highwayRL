@@ -1,6 +1,6 @@
 # Goal: a driver built the way real autonomous vehicles are
 
-Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors.
+Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. Guided search now replaces trying every sequence: at depth 5 with perfect prediction it had no crashes on the first 200 layouts.
 
 The goal is to learn the skills of working on real autonomous vehicles,
 especially debugging them under real-world constraints, by turning this
@@ -124,6 +124,23 @@ So lower ADE and FDE did not mean safer driving. Ways forward: plan only moves
 that are safe under several predictions or a worst case, add a safety margin,
 retrain the predictor on traffic around the planner itself, and predict at frame
 rate.
+
+**Guided search instead of trying every sequence (2026-12-24).** Trying every
+move sequence only works because there are 5 moves and 3 decisions; real planners
+search only promising candidates. `stack/lookahead.py --guide <run> --top-k 2` has
+the 900k 1-a-second RL model rank the moves by Q-value at every step of a plan, and
+explores only its top 2. With perfect prediction, on the first 200 unseen layouts:
+
+| Search | Sequences per decision | Crashes | Distance | Time |
+|---|---|---|---|---|
+| Every sequence, depth 3 | up to 125 | 0.5% (1) | 1,162 m | 1,587 s |
+| Guided top 2, depth 3 | 8 | 1.5% (3) | 1,163 m | 497 s |
+| Guided top 2, depth 5 | 32 | **0% (0)** | **1,171 m** | 1,933 s |
+
+At depth 3 the guide cost 2 crashes for a third of the time (moves outside its top
+2 were sometimes needed). Spending the savings on looking 5 decisions ahead gave no
+crashes and the longest distance yet, for about the same time as every sequence at
+depth 3 (which would need 3,125 sequences at depth 5). 200 layouts only.
 
 ## The plan
 

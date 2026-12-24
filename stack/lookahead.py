@@ -19,6 +19,14 @@ Usage (every run needs --hypothesis and --change, as in train.py):
     python -m stack.lookahead --seed 0 --episodes 200 ...  # the 200 fixed layouts
     python -m stack.lookahead --predict constant-velocity ...       # guess other cars keep their speed and heading
     python -m stack.lookahead --predict learned --predictor runs/fast_highway/predictor/<net> ...  # stack/predictor.py
+    python -m stack.lookahead --guide runs/<run> --top-k 2 --depth 5 ...  # guided search, below
+
+Guided search (--guide): instead of trying every move at every step of a plan, a
+trained RL model ranks the moves by its Q-values from what it would see there, and
+only its top `--top-k` are explored. With 2 moves, a 5-decision plan tries 32
+sequences, against 3,125 for every sequence; real planners likewise search only
+promising candidates (sampled, optimised or suggested by a network), since every
+sequence is out of reach once moves are finer or plans longer.
 
 Layouts, distance and crash rate are measured the same way as evaluate.py, so the
 scores compare with the models' on the same layouts. Each run makes a folder in
@@ -49,15 +57,32 @@ CRASH = -10_000.0  # worse than any distance, so any plan that survives beats on
 
 _env = None  # one simulator per worker process
 _net = None  # the learned predictor, with --predict learned
+_guide, _top_k = None, None  # the RL model that ranks moves, with --guide
 
 
-def use_env_config(env_config: dict, predictor: str | None = None) -> None:
-    """Set each worker's env settings (workers start fresh, from config.py's), and load the predictor."""
-    global _net
+def use_env_config(env_config: dict, predictor: str | None = None, guide: str | None = None, top_k: int = 2) -> None:
+    """Set each worker's env settings (workers start fresh, from config.py's), and load the predictor and guide."""
+    global _net, _guide, _top_k
     config.ENV_CONFIG = env_config
     if predictor:
         from stack.predictor import Net
         _net = Net.load(Path(predictor) / "net.npz")
+    if guide:
+        from stable_baselines3 import DQN
+        path = Path(guide) / "best_model.zip"
+        _guide, _top_k = DQN.load(path if path.is_file() else Path(guide) / "model.zip", device="cpu"), top_k
+
+
+def candidate_moves(sim) -> list[int]:
+    """The moves to explore from here: every available one, or the guide's top few among them."""
+    available = sim.action_type.get_available_actions()
+    if _guide is None:
+        return available
+    import torch as th
+    obs = sim.observation_type.observe()
+    with th.no_grad():
+        q = _guide.q_net(_guide.policy.obs_to_tensor(obs)[0])[0].numpy()
+    return sorted(available, key=lambda a: -q[a])[:_top_k]
 
 
 def get_env() -> gym.Env:
@@ -105,7 +130,7 @@ def plan(sim, state: bytes, depth: int, tail: int) -> tuple[float, int | None]:
     """The best value reachable from `state` in `depth` decisions, and its first move."""
     load(sim, state)
     best, best_action = None, None
-    for action in sim.action_type.get_available_actions():
+    for action in candidate_moves(sim):
         load(sim, state)
         metres, crashed, over = step(sim, action)
         if crashed:
@@ -176,6 +201,9 @@ def main():
                         help="Plan on exact copies (perfect), guess every other car keeps its speed and heading "
                              "(constant-velocity), or drive them by a trained predictor (learned, with --predictor).")
     parser.add_argument("--predictor", type=Path, help="A stack/predictor.py net folder, for --predict learned.")
+    parser.add_argument("--guide", type=Path, help="An RL run folder whose model ranks the moves (guided search); "
+                                                   "without it every available move is tried.")
+    parser.add_argument("--top-k", type=int, default=2, help="With --guide, how many of its top moves to explore at each step.")
     parser.add_argument("--workers", type=int, default=config.N_ENVS)
     parser.add_argument("--target-speeds", type=float, nargs="+",
                         help="Speeds FASTER and SLOWER step between, like 0 5 10 15 20 25 30. Defaults to highway-env's 20 25 30.")
@@ -190,7 +218,8 @@ def main():
     if args.target_speeds:
         config.ENV_CONFIG = {**config.ENV_CONFIG, "action": {"type": "DiscreteMetaAction", "target_speeds": args.target_speeds}}
         speeds = "_speeds" + "-".join(f"{s:g}" for s in args.target_speeds)
-    out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "lookahead") / f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}{speeds}_seed{args.seed}_n{args.episodes}"
+    guided = f"_guide{args.top_k}" if args.guide else ""
+    out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "lookahead") / f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}{guided}{speeds}_seed{args.seed}_n{args.episodes}"
     out.mkdir(parents=True)
     write_about(out, args.change, args.hypothesis, more="Running; the result is added when it ends.")
     print(f"Driving {len(layouts)} layouts from {args.seed}, {args.predict} prediction, depth {args.depth}, tail {args.tail}, "
@@ -199,7 +228,8 @@ def main():
     started = time.time()
     results = []
     with Pool(args.workers, initializer=use_env_config,
-              initargs=(config.ENV_CONFIG, str(args.predictor) if args.predictor else None)) as pool:
+              initargs=(config.ENV_CONFIG, str(args.predictor) if args.predictor else None,
+                        str(args.guide) if args.guide else None, args.top_k)) as pool:
         for i, result in enumerate(pool.imap(drive, [(layout, args.depth, args.tail, args.predict) for layout in layouts]), 1):
             results.append(result)
             if i % max(1, len(layouts) // 20) == 0 or i == len(layouts):
