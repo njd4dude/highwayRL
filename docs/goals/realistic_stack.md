@@ -142,6 +142,13 @@ At depth 3 the guide cost 2 crashes for a third of the time (moves outside its t
 crashes and the longest distance yet, for about the same time as every sequence at
 depth 3 (which would need 3,125 sequences at depth 5). 200 layouts only.
 
+Sequence counts overstate the difference in work. Every sequence at depth 3 rarely
+reaches 125: moves that aren't available are skipped (no FASTER at top speed, where
+it mostly drives) and a branch stops when it crashes. Over two whole drives both
+searches simulated about 110 decisions per real decision (102 to 116), at about
+15 ms each; ranking moves added about 3 ms per ranking. So for the same work,
+guided search sees 5 decisions ahead instead of 3.
+
 ## The plan
 
 Each step keeps the old version available as an option, so results compare.
