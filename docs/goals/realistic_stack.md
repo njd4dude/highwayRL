@@ -1,6 +1,6 @@
 # Goal: a driver built the way real autonomous vehicles are
 
-Started 2026-12-22 · **Status: open, the current focus.** Step 1 (perception) is next.
+Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6); its driving score is next.
 
 The goal is to learn the skills of working on real autonomous vehicles,
 especially debugging them under real-world constraints, by turning this
@@ -77,6 +77,29 @@ about):
 7. **A data engine.** Find failures, collect many similar cases, label them,
    retrain, check the fix against the scenario library. The crash-then-correct
    loop (`rl/correct_crashes.py`) is a small version.
+
+## Progress (2026-12-23)
+
+Steps 4 and 6 came first, ahead of perception. `stack/predictor.py` learns each
+car's next-second acceleration and lane change from what a sensor could see (its
+speed, lateral motion, and the gap and speed difference to the nearest car ahead
+and behind in its own and neighbouring lanes), from 1.1 million examples on
+2,000 layouts. `stack/lookahead.py --predict learned` lets it drive every other
+car in the planner's imagined futures, while the simulator still moves the cars
+and checks for crashes. Predicting cars within 100 m of ours 3 s ahead on 100
+new layouts:
+
+| Prediction | ADE | FDE | Cars that braked or changed lane: ADE / FDE |
+|---|---|---|---|
+| Constant velocity | 0.59 m | 1.05 m | 4.19 m / 7.09 m |
+| Learned (2 layers of 128) | 0.33 m | 0.57 m | 1.79 m / 2.64 m |
+
+It catches 89% of lane changes, with false alarms on 1.5% of cars that keep
+their lane, so it imagines about as many lane changes that never come as real
+ones. The planner runs it about as fast as constant velocity (55 to 65 s a
+layout), twice as fast as perfect prediction. On all 1,000 unseen layouts the
+planners score: perfect prediction 1.4% and 1,155 m, constant velocity 8.4% and
+1,080 m. The learned planner hasn't been scored there yet.
 
 ## The plan
 
