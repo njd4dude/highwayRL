@@ -73,10 +73,11 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
 | Round 1 at 2 a second continued with gamma 0.9 a second instead of 0.8 | 16%, 1,083 m (`model.zip` 12%, 1,101 m); 160k more: 16%, 1,087 m (12%, 1,100 m) | Level with round 1, and longer didn't change it |
 | Round 1 at 2 a second with 50% of episodes from pre-crash starts instead of 30% | 15%, 1,077 m (`model.zip` 14%, 1,078 m) | No better than 30%; better only on the held-out starts |
 | Round 1 at 2 a second continued with target speeds 10 to 30 instead of 20 to 30 | 10%, 1,110 m (`model.zip` 16%, 1,070 m) | Level with round 1; it used the low speeds in 16% of episodes |
-| That model plus another practice round on 113 of its own fresh crashes | 5%, 1,126 m (`model.zip` 7%, 1,113 m) | Top RL model, beyond noise; why this round worked when round 2 didn't is open |
+| That model plus another practice round on 113 of its own fresh crashes | 5%, 1,126 m (`model.zip` 7%, 1,113 m) | Top RL model file, but a lucky run: the same round with seed 2 scored 15% (below) |
 | The same, 160k longer on the same starts | 15%, 1,078 m (`model.zip` 31%, 991 m) | Much worse: practising the same starts longer undoes the gain |
-| The same two practice rounds at speeds 20 to 30 instead of 10 to 30 | 14%, 1,082 m (`model.zip` 19%, 1,062 m) | The lower speeds made the difference (one run each) |
+| The same two practice rounds at speeds 20 to 30 instead of 10 to 30 | 14%, 1,082 m (`model.zip` 19%, 1,062 m) | Looked like the lower speeds made the difference, but the seed repeat below scored the same 15% |
 | The 5% model plus a round on its own 118 fresh crashes | 14%, 1,092 m (`model.zip` 11%, 1,111 m) | Worse: the 5% model looks like a high point, not a level to build on |
+| The 5% model's round again with seed 2 | 15%, 1,086 m (`model.zip` 19%, 1,061 m) | The 5% was luck; the round typically lands near 15%, like the speeds 20 to 30 version |
 | The same plus keyboard corrections (1,796 decisions from 104 crashes, DQfD margin loss) | 9%, 1,094 m (`model.zip` 11%, 1,098 m) | Worse than without them; it learned the moves but drove worse overall ([KEYBOARD_CORRECTIONS.md](../KEYBOARD_CORRECTIONS.md)) |
 | Smaller network: 64-64 instead of 256-256 | 23%, 939 m | Clearly worse |
 | Bigger network: 3 layers of 512 instead of 256-256 | 28%, 988 m | Worse, not better. With 64-64, this shows network size isn't what holds RL back |
@@ -92,7 +93,8 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
   lower learning rate nor a bigger network moved it past about 1,065 m at 1
   decision a second; deciding 2 times a second plus pre-crash starts reached
   1,103 m by driving faster (29.3 m/s), and a further practice round at speeds
-  10 to 30 brought crashes to 5% and distance to 1,126 m (one run). It
+  10 to 30 brought crashes to 5% and distance to 1,126 m in one run, but the same
+  round with seed 2 scored 15%, so that model is a lucky draw. It
   isn't what it sees: in videos of its crashes the car it hit was nearly always
   among its 4 observed cars. It sees slowing traffic ahead and doesn't brake in
   time (see EXPERIMENTS.md).
