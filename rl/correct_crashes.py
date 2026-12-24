@@ -15,8 +15,8 @@ drive until `--after` decisions (3 s by default) past the point where the model 
 your moves are saved; if you crash, press R to try again or S to skip.
 
 Your corrections go to <run>/corrections.json (each decision's observation, your
-move, its reward and the next observation, plus a snapshot of the simulator so
-the same states can be shown to a model with a different view). Crashes already
+move, its reward and the next observation). The layout and the moves are enough
+to replay a crash exactly, so no simulator state is saved. Crashes already
 in the file are passed over, so you can stop and carry on later. Doing a crash
 again replaces what was saved for it (a skip too):
     python -m rl.correct_crashes runs/<run>
@@ -26,9 +26,7 @@ again replaces what was saved for it (a skip too):
     python -m rl.correct_crashes runs/<run> --list            # every crash and its status
 """
 import argparse
-import base64
 import json
-import pickle
 from pathlib import Path
 
 import numpy as np
@@ -127,11 +125,6 @@ WHITE, GREY, GREEN, RED, YELLOW = (230, 230, 230), (140, 140, 150), (120, 230, 1
 HELP = ("arrows: lane / faster / slower   space: keep going   R restart   S skip   Q quit", GREY)
 
 
-def save_state(sim) -> str:
-    state = pickle.dumps((sim.road, sim.controlled_vehicles, sim.time, sim.steps, sim.done, sim._np_random))
-    return base64.b64encode(state).decode()
-
-
 def correct(window: Window, model, start: dict, lead: int, after: int, hint: bool, number: str) -> str | dict:
     """Drive one crash. Returns the saved record, or 'skip', 'quit' or 'restart'."""
     env, frames = window.env, window.frames
@@ -173,11 +166,10 @@ def correct(window: Window, model, start: dict, lead: int, after: int, hint: boo
         if key == pygame.K_r:
             return "restart"
         action = KEYS[key]
-        state = save_state(sim)
         frames.frames = [frames.state()]
         next_obs, reward, terminated, truncated, info = env.step(action)
         decisions.append(dict(step=step, action=action, obs=obs.tolist(), reward=float(reward),
-                              next_obs=next_obs.tolist(), terminated=bool(terminated), state=state))
+                              next_obs=next_obs.tolist(), terminated=bool(terminated)))
         window.play(frames.frames, _observation_panel(env, next_obs, action, step),
                     [(title, WHITE), (f"You chose {names[action]}", YELLOW), HELP])
         obs = next_obs
