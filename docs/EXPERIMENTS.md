@@ -340,7 +340,7 @@ scoring noise; "one run" means a single run each, so it could be luck.
   `model.zip` 31% and 991 m. So stop each round at about 160k; practising the
   same starts longer makes the model worse, as at 1 a second.
 - **The lower speeds, not the fresh-crash rounds, made the 5% model (one run
-  each).** The same two rounds after round 1 at speeds 20 to 30 (160k on 99 of
+  each; overturned by the seed repeat below).** The same two rounds after round 1 at speeds 20 to 30 (160k on 99 of
   round 1's own crashes, then 160k on 96 of that model's own crashes on the same
   layouts, 1,006,000 up): first round `best_model.zip` 14% and 1,094 m
   (`model.zip` 12%, 1,101 m), second round 14% and 1,082 m (19%, 1,062 m),
@@ -355,6 +355,13 @@ scoring noise; "one run" means a single run each, so it could be luck.
   out worse, so it looks like a high point of swinging training, not a level to
   build on. A seed repeat of its round, or a falling learning rate to settle a
   round at its best, are the open tests.
+- **The 5% round was luck: with seed 2 it scored 15% and 1,086 m** (`model.zip`
+  19%, 1,061 m), the same as the speeds 20 to 30 version (14%). So neither the
+  lower speeds nor the later practice rounds are shown to help; round 1 at 2
+  decisions a second (11%, 1,103 m) is the level they all hover around, and the
+  5% model is one lucky draw from swinging training. It is still the best model
+  file there is. Settling training (a falling learning rate, a larger test to pick
+  the snapshot) matters more than another round.
 - **Keyboard corrections made it worse than the same training without them (one
   run).** The run above, plus DQfD's margin loss on 1,796 decisions from 104 of
   those 113 crashes, driven by hand at speeds 10 to 30 (4 per batch, margin
