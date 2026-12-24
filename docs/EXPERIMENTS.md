@@ -362,6 +362,13 @@ scoring noise; "one run" means a single run each, so it could be luck.
   5% model is one lucky draw from swinging training. It is still the best model
   file there is. Settling training (a falling learning rate, a larger test to pick
   the snapshot) matters more than another round.
+- **A falling learning rate settles the round, at round 1's level (2 seeds).**
+  The same round with the rate falling from 2.5e-4 to 2.5e-5: seed 1
+  `best_model.zip` 12% and 1,097 m (`model.zip` 13%, 1,096 m), seed 2 10% and
+  1,110 m (9%, 1,112 m), against 5% and 15% at a constant rate. The seeds land 3
+  points apart instead of 10, and the last step is as good as the best snapshot,
+  as at 1 a second. But about 10 to 12% and 1,100 m is where round 1 already was:
+  the round itself doesn't add much. Use a falling rate for rounds from now on.
 - **Keyboard corrections made it worse than the same training without them (one
   run).** The run above, plus DQfD's margin loss on 1,796 decisions from 104 of
   those 113 crashes, driven by hand at speeds 10 to 30 (4 per batch, margin
