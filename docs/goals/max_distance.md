@@ -18,8 +18,8 @@ scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
 
 | Driver | First 200 unseen | All 1,000 unseen |
 |---|---|---|
-| Planner with perfect prediction (`stack/lookahead.py`) | 0.5% (1 crash), 1,162 m, 29.1 m/s | not run |
-| Planner with constant-velocity prediction (`--predict constant-velocity`) | 5.5% (11 crashes), 1,112 m, 29.1 m/s | not run |
+| Planner with perfect prediction (`stack/lookahead.py`) | 0.5% (1 crash), 1,162 m, 29.1 m/s | 1.4% (14 crashes), 1,155 m, 29.1 m/s |
+| Planner with constant-velocity prediction (`--predict constant-velocity`) | 5.5% (11 crashes), 1,112 m, 29.1 m/s | 8.4% (84 crashes), 1,080 m, 29.0 m/s |
 | Top RL model: DQN at 2 decisions a second, speeds 10 to 30, after three practice rounds on its own crashes (1.28M, `best_model.zip`) | 4%, 1,129 m, 29.2 m/s | 5%, 1,126 m, 29.2 m/s |
 | RL at 2 decisions a second after one round of pre-crash starts (960k, `best_model.zip`) | 9%, 1,113 m, 29.3 m/s | 11%, 1,103 m, 29.3 m/s |
 | Best at 1 decision a second: round 3 of pre-crash starts (900k, `best_model.zip`) | 12%, 1,077 m, 28.6 m/s | 11%, 1,067 m, 28.5 m/s |
@@ -27,8 +27,10 @@ scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
 
 Each cell is crash rate, mean distance and mean speed, on the first 200 unseen
 layouts (seeds 2,000,000 to 2,000,199), where a crash rate is good to about ±4
-to 5 points. The planners are too slow to score on all 1,000 (about 3 hours
-together), so the 200 compare every driver on the same layouts. The two 1 a
+to 5 points. The planners were scored on the other 800 later (2026-12-23):
+the first 200 flattered the constant-velocity planner, which crashed on 9% of
+the rest. On all 1,000 it is level with typical RL on crashes (RL's falling
+learning rate pair: 9 to 13%) and about 20 to 30 m behind on distance. The two 1 a
 second RL models are level on both. The 2 a second models drive faster (29.2 to
 29.3 against 28.5 m/s). The top one now beats the constant-velocity planner on
 both crashes and distance (4% and 1,129 m against 5.5% and 1,112 m); only the
@@ -112,7 +114,6 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
 The [realistic stack goal](realistic_stack.md) comes first for now; it also
 works toward this one, since its planner is the strongest driver here.
 
-- Score both planners on all 1,000 unseen layouts, to compare with RL fairly.
 - A deeper or guided search: roadmap step 7 has the RL model's Q-values judge
   where each plan ends up, so the planner can see past 3 decisions.
 - RL ideas left from [EXPERIMENTS.md, Next experiments](../EXPERIMENTS.md#next-experiments-ranked):
