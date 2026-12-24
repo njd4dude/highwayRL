@@ -78,6 +78,7 @@ Scores on the 1,000 unseen layouts unless marked. One run each, so small gaps ar
 | The same two practice rounds at speeds 20 to 30 instead of 10 to 30 | 14%, 1,082 m (`model.zip` 19%, 1,062 m) | Looked like the lower speeds made the difference, but the seed repeat below scored the same 15% |
 | The 5% model plus a round on its own 118 fresh crashes | 14%, 1,092 m (`model.zip` 11%, 1,111 m) | Worse: the 5% model looks like a high point, not a level to build on |
 | The 5% model's round again with seed 2 | 15%, 1,086 m (`model.zip` 19%, 1,061 m) | The 5% was luck; the round typically lands near 15%, like the speeds 20 to 30 version |
+| The same round with the learning rate falling from 2.5e-4 to 2.5e-5, seeds 1 and 2 | 12%, 1,097 m and 10%, 1,110 m (`model.zip` 13% and 9%) | Settled: the seeds agree and `model.zip` matches the best snapshot, but at round 1's level |
 | The same plus keyboard corrections (1,796 decisions from 104 crashes, DQfD margin loss) | 9%, 1,094 m (`model.zip` 11%, 1,098 m) | Worse than without them; it learned the moves but drove worse overall ([KEYBOARD_CORRECTIONS.md](../KEYBOARD_CORRECTIONS.md)) |
 | Smaller network: 64-64 instead of 256-256 | 23%, 939 m | Clearly worse |
 | Bigger network: 3 layers of 512 instead of 256-256 | 28%, 988 m | Worse, not better. With 64-64, this shows network size isn't what holds RL back |
