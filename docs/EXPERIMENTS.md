@@ -348,6 +348,13 @@ scoring noise; "one run" means a single run each, so it could be luck.
   at either speed range; the second helped only once braking below 20 m/s was
   possible and the model had learned the move. One seed each, and training swings
   a lot (8 to 23% between test drives), so a repeat would firm this up.
+- **A further round on the 5% model's own crashes made it worse (one run).** 160k
+  steps on 118 of its own crashes (2,000 layouts from 1,007,000; it crashed on 7%
+  of them): `best_model.zip` 14% and 1,092 m, `model.zip` 11% and 1,111 m. Both
+  runs continued from the 5% model (this one and 160k more on its old starts) came
+  out worse, so it looks like a high point of swinging training, not a level to
+  build on. A seed repeat of its round, or a falling learning rate to settle a
+  round at its best, are the open tests.
 - **Keyboard corrections made it worse than the same training without them (one
   run).** The run above, plus DQfD's margin loss on 1,796 decisions from 104 of
   those 113 crashes, driven by hand at speeds 10 to 30 (4 per batch, margin
