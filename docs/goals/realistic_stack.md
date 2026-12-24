@@ -1,6 +1,6 @@
 # Goal: a driver built the way real autonomous vehicles are
 
-Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6); its driving score is next.
+Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors.
 
 The goal is to learn the skills of working on real autonomous vehicles,
 especially debugging them under real-world constraints, by turning this
@@ -99,7 +99,31 @@ their lane, so it imagines about as many lane changes that never come as real
 ones. The planner runs it about as fast as constant velocity (55 to 65 s a
 layout), twice as fast as perfect prediction. On all 1,000 unseen layouts the
 planners score: perfect prediction 1.4% and 1,155 m, constant velocity 8.4% and
-1,080 m. The learned planner hasn't been scored there yet.
+1,080 m.
+
+**The learned planner drove much worse: 25% crashes and 932 m** on the same
+1,000 layouts. 188 of its 251 crashes came in the first 10 decisions (constant
+velocity: 66 of 84). In 60 of its crashes, the car it hit slowed by a median
+8.7 m/s over the last 3 decisions, and the predictor had it 3.5 m/s faster than
+it really was at the crash, in the wrong lane half the time. In 40 of the 60,
+the predictor's imagined world showed no crash from 3 decisions before. Likely
+causes, not yet tested apart:
+
+1. **The planner exploits the predictor's errors.** Of 125 plans it picks the one
+   that looks best, which tends to be where the predictor is wrong in its favour
+   (a gap that stays open, a car that brakes to let it in). Constant velocity
+   promises less.
+2. **Distribution shift.** The predictor learned from traffic around the RL
+   model, and was scored there too. The planner drives closer and changes lane
+   differently, where the predictor is less accurate, above all for hard braking.
+3. **One acceleration per second.** Predicted cars hold their acceleration for a
+   whole decision; real ones adjust every frame (5 a second), so sudden braking
+   is smoothed out.
+
+So lower ADE and FDE did not mean safer driving. Ways forward: plan only moves
+that are safe under several predictions or a worst case, add a safety margin,
+retrain the predictor on traffic around the planner itself, and predict at frame
+rate.
 
 ## The plan
 

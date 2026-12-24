@@ -20,6 +20,7 @@ scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
 |---|---|---|
 | Planner with perfect prediction (`stack/lookahead.py`) | 0.5% (1 crash), 1,162 m, 29.1 m/s | 1.4% (14 crashes), 1,155 m, 29.1 m/s |
 | Planner with constant-velocity prediction (`--predict constant-velocity`) | 5.5% (11 crashes), 1,112 m, 29.1 m/s | 8.4% (84 crashes), 1,080 m, 29.0 m/s |
+| Planner with learned prediction (`--predict learned`, `stack/predictor.py`) | — | 25% (251 crashes), 932 m, 29.0 m/s |
 | Top RL model: DQN at 2 decisions a second, speeds 10 to 30, after three practice rounds on its own crashes (1.28M, `best_model.zip`) | 4%, 1,129 m, 29.2 m/s | 5%, 1,126 m, 29.2 m/s |
 | RL at 2 decisions a second after one round of pre-crash starts (960k, `best_model.zip`) | 9%, 1,113 m, 29.3 m/s | 11%, 1,103 m, 29.3 m/s |
 | Best at 1 decision a second: round 3 of pre-crash starts (900k, `best_model.zip`) | 12%, 1,077 m, 28.6 m/s | 11%, 1,067 m, 28.5 m/s |
