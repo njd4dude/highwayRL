@@ -1,0 +1,277 @@
+"""A planner built like a real car's: predicted paths, our own car's motion, and a geometry check.
+
+No simulator inside the planner. Once per decision:
+
+1. Prediction: each other car gets one or more possible paths for the next 6 s
+   (`--predict paths`, from stack/paths.py, keeping paths at least `--min-prob` likely;
+   or `--predict constant-velocity`, one straight path at its current velocity).
+   They're predicted once and don't react to the plans tried below.
+2. Candidates: every move sequence `--depth` decisions ahead (each then held
+   `--tail` more decisions, keeping on or braking, as in stack/lookahead.py).
+3. Our car's motion: each sequence is driven by a copy of our car alone (highway-env's
+   car model for one car, no traffic), the way a real car knows its own dynamics.
+4. Safety check: every frame (0.2 s), a sequence fails if our car comes within the
+   car's size plus `--margin-x` metres along the road and `--margin-y` across it of
+   any predicted path at that moment. The sequence that goes farthest without failing
+   is chosen, its first move driven, and everything is planned again next decision.
+   If every sequence fails, the one that stays clear longest is chosen (usually
+   braking or moving away), not the one that goes farthest.
+
+    python -m stack.path_planner --predict paths --paths runs/fast_highway/paths/<net> --hypothesis ... --change ...
+    python -m stack.path_planner --predict constant-velocity ...
+
+Scores and folders match stack/lookahead.py: runs/fast_highway/path_planner/, with
+results.json, about.txt and a line in eval.txt.
+"""
+import argparse
+import copy
+import json
+import time
+from datetime import datetime
+from multiprocessing import Pool
+from pathlib import Path
+
+import config  # first, to limit math threads before numpy loads
+from tools.about import write_about
+
+import gymnasium as gym
+import highway_env
+import numpy as np
+from highway_env.road.road import Road
+
+from stack.paths import HORIZON, PathNet
+from stack.predictor import features
+
+gym.register_envs(highway_env)
+
+NAMES = {0: "LANE_LEFT", 1: "IDLE", 2: "LANE_RIGHT", 3: "FASTER", 4: "SLOWER"}
+IDLE, SLOWER = 1, 4
+CRASH = -1_000_000.0  # any plan that stays clear beats any that doesn't
+LATER = 1_000.0  # among plans that don't stay clear, each frame longer clear is worth more than any distance
+LENGTH, WIDTH = 5.0, 2.0
+
+_env = None
+_net = None
+
+
+def init(env_config: dict, paths: str | None) -> None:
+    global _net
+    config.ENV_CONFIG = env_config
+    if paths:
+        _net = PathNet.load(Path(paths) / "net.npz")
+
+
+def get_env() -> gym.Env:
+    global _env
+    if _env is None:
+        _env = gym.make(config.ENV_ID, config=config.ENV_CONFIG)
+    return _env
+
+
+def frames_per_decision() -> int:
+    return config.ENV_CONFIG.get("simulation_frequency", 5) // config.decisions_per_second()
+
+
+def predicted_paths(sim, predict: str, min_prob: float) -> np.ndarray:
+    """Every path to keep clear of: (paths x frames x 2) positions, one per frame over HORIZON seconds."""
+    fpd = frames_per_decision()
+    vehicles, x = features(sim)
+    now = np.array([v.position for v in vehicles])
+    vel = np.array([[v.speed * np.cos(v.heading), v.speed * np.sin(v.heading)] for v in vehicles])
+    seconds = np.arange(1, HORIZON * fpd + 1) / fpd  # frame times
+    if predict == "constant-velocity":
+        return now[:, None, :] + vel[:, None, :] * seconds[None, :, None]
+    offsets, p = _net(x, vel)  # cars x modes x HORIZON x 2
+    keep = p >= min_prob
+    keep[np.arange(len(p)), p.argmax(1)] = True  # always the most likely path
+    knots = np.concatenate([np.zeros((*offsets.shape[:2], 1, 2)), offsets], axis=2)  # with t=0
+    t_knots = np.arange(HORIZON + 1)
+    lerp = np.stack([np.stack([np.interp(seconds, t_knots, knots[..., d][c, m]) for d in range(2)], -1)
+                     for c, m in zip(*np.where(keep))])
+    return now[np.where(keep)[0]][:, None, :] + lerp
+
+
+class Ego:
+    """Our car alone on the road, to work out where each move sequence takes it."""
+
+    def __init__(self, sim):
+        self.car = copy.copy(sim.vehicle)
+        self.car.road = Road(network=sim.road.network, vehicles=[self.car], np_random=sim.road.np_random)
+        self.car.position = sim.vehicle.position.copy()
+        self.car.action = dict(sim.vehicle.action)
+        self.lanes = sim.config["lanes_count"]
+        self.dt = 1 / config.ENV_CONFIG.get("simulation_frequency", 5)
+
+    def save(self) -> tuple:
+        c = self.car
+        return (c.position.copy(), c.heading, c.speed, c.lane_index, c.target_lane_index, c.target_speed,
+                c.speed_index, dict(c.action))
+
+    def load(self, state: tuple) -> None:
+        c = self.car
+        (pos, c.heading, c.speed, c.lane_index, c.target_lane_index, c.target_speed, c.speed_index, action) = state
+        c.position, c.action = pos.copy(), dict(action)
+        c.lane = c.road.network.get_lane(c.lane_index)
+
+    def moves(self) -> list[int]:
+        c = self.car
+        moves = [IDLE]
+        if c.lane_index[2] > 0:
+            moves.append(0)
+        if c.lane_index[2] < self.lanes - 1:
+            moves.append(2)
+        if c.speed_index < c.target_speeds.size - 1:
+            moves.append(3)
+        if c.speed_index > 0:
+            moves.append(SLOWER)
+        return moves
+
+    def drive(self, move: int, frames: int):
+        """Positions frame by frame over one decision, as the simulator would drive our car."""
+        self.car.act(NAMES[move])
+        for _ in range(frames):
+            self.car.act()
+            self.car.step(self.dt)
+            yield self.car.position
+
+
+def blocked(pos: np.ndarray, paths: np.ndarray, frame: int, mx: float, my: float) -> bool:
+    if frame >= paths.shape[1]:
+        return False  # past what's predicted
+    d = np.abs(paths[:, frame] - pos)
+    return bool(np.any((d[:, 0] < LENGTH + mx) & (d[:, 1] < WIDTH + my)))
+
+
+def run(ego: Ego, paths: np.ndarray, move: int, start_frame: int, args) -> tuple[float, int | None]:
+    """Drive one decision from the ego's current state: metres covered, and the frame it came too close (None if it didn't)."""
+    fpd = frames_per_decision()
+    x0 = ego.car.position[0]
+    for k, pos in enumerate(ego.drive(move, fpd)):
+        if blocked(pos, paths, start_frame + k, args.margin_x, args.margin_y):
+            return ego.car.position[0] - x0, start_frame + k
+    return ego.car.position[0] - x0, None
+
+
+def failed(frame: int, metres: float) -> float:
+    """The value of a plan that came too close at `frame`: later is better, then farther."""
+    return CRASH + LATER * frame + metres
+
+
+def tail_value(ego: Ego, paths: np.ndarray, state: tuple, frame: int, args) -> tuple[float, int | None]:
+    """Metres over `tail` more decisions keeping on, or braking if that comes too close; and the frame it came too close."""
+    latest = None
+    for fallback in (IDLE, SLOWER):
+        ego.load(state)
+        metres, f = 0.0, frame
+        for _ in range(args.tail):
+            gained, hit = run(ego, paths, fallback, f, args)
+            if hit is not None:
+                latest = hit if latest is None else max(latest, hit)
+                break
+            metres += gained
+            f += frames_per_decision()
+        else:
+            return metres, None
+    return 0.0, latest
+
+
+def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args) -> tuple[float, int]:
+    ego.load(state)
+    best, best_move = None, IDLE
+    for move in ego.moves():
+        ego.load(state)
+        metres, hit = run(ego, paths, move, frame, args)
+        if hit is not None:
+            value = failed(hit, metres)
+        elif depth > 1:
+            rest = plan(ego, paths, ego.save(), depth - 1, frame + frames_per_decision(), args)[0]
+            value = rest + metres if rest > CRASH / 2 else rest  # a failed rest keeps its frame-based value
+        elif args.tail:
+            tail, hit = tail_value(ego, paths, ego.save(), frame + frames_per_decision(), args)
+            value = metres + tail if hit is None else failed(hit, metres)
+        else:
+            value = metres
+        if best is None or value > best:
+            best, best_move = value, move
+    return best, best_move
+
+
+def drive(job: tuple) -> dict:
+    layout, args = job
+    env = get_env()
+    env.reset(seed=layout)
+    sim = env.unwrapped
+    started = time.time()
+    distance, steps, crashed, actions = 0.0, 0, False, []
+    while True:
+        paths = predicted_paths(sim, args.predict, args.min_prob)
+        ego = Ego(sim)
+        _value, action = plan(ego, paths, ego.save(), args.depth, 0, args)
+        _obs, _r, terminated, truncated, info = env.step(action)
+        distance += info["speed"] / config.decisions_per_second()
+        steps += 1
+        actions.append(int(action))
+        crashed = bool(info["crashed"])
+        if crashed or terminated or truncated:
+            break
+    return dict(layout=layout, steps=steps, distance=distance, crashed=crashed, actions=actions,
+                seconds=round(time.time() - started, 1))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--episodes", type=int, default=200)
+    parser.add_argument("--seed", type=int, default=2_000_000, help="First layout (the unseen-layout set by default).")
+    parser.add_argument("--predict", choices=["paths", "constant-velocity"], default="paths")
+    parser.add_argument("--paths", type=Path, help="A stack/paths.py net folder, for --predict paths.")
+    parser.add_argument("--min-prob", type=float, default=0.1, help="Paths less likely than this are ignored.")
+    parser.add_argument("--depth", type=int, default=3, help="Decisions planned ahead.")
+    parser.add_argument("--tail", type=int, default=2, help="Decisions each plan is checked past its end.")
+    parser.add_argument("--margin-x", type=float, default=2.0, help="Metres kept clear along the road, beyond touching.")
+    parser.add_argument("--margin-y", type=float, default=0.5, help="Metres kept clear across the road, beyond touching.")
+    parser.add_argument("--target-speeds", type=float, nargs="+",
+                        help="Speeds FASTER and SLOWER step between, like 0 5 10 15 20 25 30. Defaults to highway-env's 20 25 30.")
+    parser.add_argument("--workers", type=int, default=config.N_ENVS)
+    parser.add_argument("--hypothesis", required=True, help="Why this run. Goes in about.txt.")
+    parser.add_argument("--change", required=True, help="What this run is. Goes in about.txt.")
+    args = parser.parse_args()
+    if (args.predict == "paths") != (args.paths is not None):
+        parser.error("--paths goes with --predict paths, and only with it")
+
+    layouts = list(range(args.seed, args.seed + args.episodes))
+    speeds = ""
+    if args.target_speeds:
+        config.ENV_CONFIG = {**config.ENV_CONFIG, "action": {"type": "DiscreteMetaAction", "target_speeds": args.target_speeds}}
+        speeds = "_speeds" + "-".join(f"{s:g}" for s in args.target_speeds)
+    out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "path_planner") / (
+        f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_mx{args.margin_x:g}"
+        f"_my{args.margin_y:g}{f'_p{args.min_prob:g}' if args.paths else ''}{speeds}_seed{args.seed}_n{args.episodes}")
+    out.mkdir(parents=True)
+    write_about(out, args.change, args.hypothesis, more="Running; the result is added when it ends.")
+    print(f"Driving {len(layouts)} layouts from {args.seed}, {args.predict} paths -> {out}", flush=True)
+    started = time.time()
+    results = []
+    with Pool(args.workers, initializer=init, initargs=(config.ENV_CONFIG, str(args.paths) if args.paths else None)) as pool:
+        for i, r in enumerate(pool.imap(drive, [(layout, args) for layout in layouts]), 1):
+            results.append(r)
+            if i % max(1, len(layouts) // 10) == 0 or i == len(layouts):
+                print(f"  {i}/{len(layouts)}  crash_rate={np.mean([r['crashed'] for r in results]):.0%}  "
+                      f"mean_distance={np.mean([r['distance'] for r in results]):.0f}m  ({time.time() - started:.0f}s)", flush=True)
+    steps = np.array([r["steps"] for r in results])
+    distance = np.array([r["distance"] for r in results])
+    crash_rate = np.mean([r["crashed"] for r in results])
+    mean_speed = distance.sum() / steps.sum() * config.decisions_per_second()
+    summary = (f"mean_steps={steps.mean():.1f}/{config.max_episode_steps()}, crash_rate={crash_rate:.1%}, "
+               f"mean_speed={mean_speed:.1f}m/s, mean_distance={distance.mean():.0f}m")
+    print(summary)
+    (out / "results.json").write_text(json.dumps(dict(args=vars(args), env_id=config.ENV_ID, env_config=config.ENV_CONFIG,
+                                                      summary=summary, episodes=results), indent=1, default=str))
+    with open(out.parent / "eval.txt", "a") as log:
+        log.write(f"{datetime.now():%Y-%m-%dT%H:%M}  {out.name}  {summary}  ({time.time() - started:.0f}s)\n")
+    write_about(out, args.change, args.hypothesis,
+                result=f"{crash_rate:.1%} crashes, {distance.mean():,.0f} m, {mean_speed:.1f} m/s "
+                       f"({len(layouts)} layouts from {args.seed:,})")
+
+
+if __name__ == "__main__":
+    main()

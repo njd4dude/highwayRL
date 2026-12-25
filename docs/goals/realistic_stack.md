@@ -1,6 +1,6 @@
 # Goal: a driver built the way real autonomous vehicles are
 
-Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. Guided search now replaces trying every sequence: at depth 5 with perfect prediction it had no crashes on the first 200 layouts.
+Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts.
 
 The goal is to learn the skills of working on real autonomous vehicles,
 especially debugging them under real-world constraints, by turning this
@@ -148,6 +148,40 @@ it mostly drives) and a branch stops when it crashes. Over two whole drives both
 searches simulated about 110 decisions per real decision (102 to 116), at about
 15 ms each; ranking moves added about 3 ms per ranking. So for the same work,
 guided search sees 5 decisions ahead instead of 3.
+
+**A planner built like a real car's, with no simulator inside (2026-12-24).**
+`stack/path_planner.py`: once per decision each other car gets predicted paths
+for 6 s, our car's motion for each move sequence comes from a model of our car
+alone (it matches the real car exactly, 0.000 m over 98 decisions), and a
+sequence fails if it comes within the car's size plus 2 m along the road or 0.5 m
+across of any predicted path, checked every 0.2 s. A 1,000-layout run takes about
+4 minutes, against 2.5 hours for the simulator-based planner.
+
+`stack/paths.py` predicts 3 possible paths per car with probabilities (2 layers of
+256, winner-takes-all loss, 900,000 examples from 2,000 layouts). For cars within
+100 m of ours on 100 new layouts:
+
+| Prediction | 3 s ADE / FDE | 3 s, cars that braked or changed lane | 6 s, cars that braked or changed lane |
+|---|---|---|---|
+| Constant velocity | 0.60 / 1.06 m | 4.56 / 7.64 m | 8.93 / 16.05 m |
+| Learned, most likely path | 0.22 / 0.39 m | 1.59 / 2.71 m | 3.07 / 5.42 m |
+| Learned, best of 3 | 0.11 / 0.19 m | 1.00 / 1.63 m | 1.91 / 3.27 m |
+
+On all 1,000 unseen layouts (depth 3, tail 2):
+
+| Paths | Speeds | Crashes | Distance |
+|---|---|---|---|
+| Constant velocity | 20 to 30 | 11.0% | 1,059 m |
+| Constant velocity | 0 to 30 | 7.4% | 1,069 m |
+| **Learned, 3 per car (those at least 10% likely)** | **0 to 30** | **1.9%** | **1,121 m** |
+| *Simulator-based planner, perfect prediction* | *20 to 30* | *1.4%* | *1,155 m* |
+
+With 20 to 30 m/s, a car ahead slower than 20 m/s blocked every plan; constant
+velocity also missed cars already braking (traced on layouts 2,000,013 and
+2,000,015). Learned paths see the braking, and planning against every likely path
+rather than one guess keeps the planner from betting on a single future, the
+trap the step-by-step learned predictor fell into (25%). This realistic planner
+is nearly as safe as the one that knows the future, though about 35 m shorter.
 
 ## The plan
 
