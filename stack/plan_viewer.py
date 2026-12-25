@@ -16,6 +16,9 @@ results.json) and draws, frame by frame, from above:
 - if the plan comes too close to a predicted path, a red cross where, and the red
   outline of the car it was too close to.
 
+With --simple: no time dots or outlines, forecasts only for cars near ours, and the
+plan in plain words.
+
 The road is stretched across (lanes look wider than they are) so 200 m fit.
 
     python -m stack.plan_viewer runs/fast_highway/path_planner/<run>              # its crashes
@@ -45,6 +48,8 @@ BEHIND, AHEAD = 40, 160  # metres shown around our car
 FPS = 5
 DECISION_HOLD = 2  # extra frames on each new plan, to read it
 END_HOLD = 10
+PLAIN = {0: "change left", 1: "keep going", 2: "change right", 3: "speed up", 4: "slow down"}
+NEAR = 60  # metres: with --simple, forecasts shown only for cars this close
 
 
 def plan_path(sim, paths, moves, args) -> dict:
@@ -83,7 +88,8 @@ def blocker(paths, pos, frame, args) -> int | None:
 
 
 class View:
-    def __init__(self, sim):
+    def __init__(self, sim, simple: bool = False):
+        self.simple = simple
         self.sim = sim
         self.lanes = sim.config["lanes_count"]
         self.fig, self.ax = plt.subplots(figsize=(16, 4.2), dpi=80)
@@ -118,20 +124,22 @@ class View:
         if d is not None:
             paths, probs, likely, cars = d["paths"], d["probs"], d["likely"], d["cars"]
             for j in range(len(paths)):
+                if self.simple and np.abs(d["start"][cars[j]] - d["plan"]["planned"][0])[0] > NEAR:
+                    continue
                 line = np.vstack([d["start"][cars[j]], paths[j]])
-                ax.plot(line[:, 0], line[:, 1], color="#ff8c00", alpha=0.25 + 0.75 * probs[j], linewidth=1.5, zorder=2)
-                for s in range(1, len(SECOND_COLOURS) + 1):
+                ax.plot(line[:, 0], line[:, 1], color="#ff8c00", alpha=0.25 + 0.75 * probs[j], linewidth=1.5, zorder=4.5 if self.simple else 2)
+                for s in range(1, len(SECOND_COLOURS) + 1 if not self.simple else 1):
                     p = paths[j, s * fpd - 1]
                     ax.plot(*p, "o", color=SECOND_COLOURS[s - 1], markersize=4, markeredgecolor="black",
                             markeredgewidth=0.4, alpha=0.4 + 0.6 * probs[j], zorder=3)
-                if likely[j] and 1 <= self.k <= paths.shape[1]:
+                if likely[j] and not self.simple and 1 <= self.k <= paths.shape[1]:
                     self.car(paths[j, self.k - 1], "#ff8c00", fill=False, style="--", width=1)
             plan = d["plan"]
             ax.plot(plan["planned"][:, 0], plan["planned"][:, 1], color="#1f5fd6", linewidth=3.5, zorder=4)
             if plan["tail"] is not None:
                 ax.plot(plan["tail"][:, 0], plan["tail"][:, 1], color="#1f5fd6", linewidth=2, linestyle="--", zorder=4)
             route = np.vstack([plan["planned"]] + ([plan["tail"][1:]] if plan["tail"] is not None else []))
-            for s in range(1, len(SECOND_COLOURS) + 1):
+            for s in range(1, len(SECOND_COLOURS) + 1 if not self.simple else 1):
                 if s * fpd < len(route):
                     ax.plot(*route[s * fpd], "o", color=SECOND_COLOURS[s - 1], markersize=8,
                             markeredgecolor="#1f5fd6", markeredgewidth=1.5, zorder=7)
@@ -139,7 +147,7 @@ class View:
                 at = route[plan["hit"] + 1]
                 ax.plot(*at, "x", color="red", markersize=16, markeredgewidth=3, zorder=8)
                 j = blocker(paths, at, plan["hit"], d["args"])
-                if j is not None:
+                if j is not None and not self.simple:
                     self.car(paths[j, plan["hit"]], "red", fill=False, width=2.5)
         for v in sim.road.vehicles:
             if x0 - 10 < v.position[0] < x0 + BEHIND + AHEAD + 10:
@@ -154,8 +162,11 @@ class View:
         legend = ("orange: predicted paths (darker = likelier), dashed outline = where the likeliest path says the car is now   "
                   "blue: the chosen plan (dashed = keep-on-or-brake check)   red X: plan comes too close   "
                   "dot colour = time ahead: " + "  ".join(f"{s} s" for s in range(1, 7)))
-        ax.set_xlabel(legend, fontsize=8)
-        for s, c in enumerate(SECOND_COLOURS, 1):  # colour key under the legend
+        if self.simple:
+            legend = ("BLUE BOX = our car   GREY = other cars   THICK BLUE LINE = where our car plans to go   "
+                      "ORANGE LINES = where the Forecaster thinks nearby cars will go   RED X = plan gets too close")
+        ax.set_xlabel(legend, fontsize=8 if not self.simple else 10)
+        for s, c in enumerate(SECOND_COLOURS if not self.simple else [], 1):  # colour key under the legend
             self.fig.patches.append(Rectangle((0.78 + 0.025 * s, 0.015), 0.012, 0.03, transform=self.fig.transFigure,
                                               facecolor=c, edgecolor="black", linewidth=0.4))
         self.fig.canvas.draw()
@@ -163,11 +174,11 @@ class View:
         self.fig.patches.clear()
 
 
-def film(layout: int, episode: dict, args, last: int) -> list[np.ndarray]:
+def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> list[np.ndarray]:
     env = gym.make(config.ENV_ID, render_mode="rgb_array", config=config.ENV_CONFIG)
     env.reset(seed=layout)
     sim = env.unwrapped
-    view = View(sim)
+    view = View(sim, simple)
     sim.set_record_video_wrapper(view)
     names = pp.NAMES
     start = max(0, episode["steps"] - last)
@@ -188,15 +199,20 @@ def film(layout: int, episode: dict, args, last: int) -> list[np.ndarray]:
             f"NO CLEAR PLAN: every plan comes too close; this one stays clear for {(hit + 1) / pp.frames_per_decision():.1f} s")
         view.caption = (f"layout {layout}   decision {step + 1}   {sim.vehicle.speed:.1f} m/s   {distance:.0f} m   "
                         f"chose {names[recorded]}   plan: {', '.join(names[m] for m in moves)}   {status}")
+        if simple:
+            plain = "  then  ".join(PLAIN[m] for m in moves)
+            safe = "safe" if clear else "NO SAFE PLAN LEFT"
+            view.caption = (f"Second {step + 1}   {sim.vehicle.speed:.0f} m/s   Plan: {plain}   ({safe})   "
+                            f"Does now: {PLAIN[recorded].upper()}")
         if view.recording:
-            for _ in range(1 + DECISION_HOLD):
+            for _ in range(1 + DECISION_HOLD * (3 if simple else 1)):
                 view.draw()
         env.render()  # turns on highway-env's frame-by-frame capture
         _obs, _r, terminated, truncated, info = env.step(recorded)
         distance += info["speed"] / config.decisions_per_second()
         crashed = info["crashed"]
         if crashed:
-            view.caption = f"layout {layout}   CRASHED at decision {step + 1}   {distance:.0f} m"
+            view.caption = (f"CRASHED in second {step + 1}" if simple else f"layout {layout}   CRASHED at decision {step + 1}   {distance:.0f} m")
         view._capture_frame()
         if crashed or terminated or truncated:
             break
@@ -212,6 +228,7 @@ def main():
     parser.add_argument("run_dir", type=Path, help="A stack/planner.py run folder.")
     parser.add_argument("--layouts", type=int, nargs="+", help="Layouts to film. Defaults to the ones it crashed on.")
     parser.add_argument("--last", type=int, default=10, help="Decisions to show before the end.")
+    parser.add_argument("--simple", action="store_true", help="Fewer lines: no time dots or outlines, nearby cars' forecasts only, plain-words plan.")
     cli = parser.parse_args()
 
     res = json.loads((cli.run_dir / "results.json").read_text())
@@ -219,11 +236,11 @@ def main():
     pp.init(res["env_config"], args.paths if args.predict == "paths" else None)
     episodes = {e["layout"]: e for e in res["episodes"]}
     layouts = cli.layouts or [e["layout"] for e in res["episodes"] if e["crashed"]]
-    out = cli.run_dir / "plan_view"
+    out = cli.run_dir / ("plan_view_simple" if cli.simple else "plan_view")
     out.mkdir(exist_ok=True)
     combined = []
     for layout in layouts:
-        frames = film(layout, episodes[layout], args, cli.last)
+        frames = film(layout, episodes[layout], args, cli.last, cli.simple)
         imageio.mimsave(out / f"layout-{layout}.mp4", frames, fps=FPS, macro_block_size=1)
         combined += frames
         print(f"  layout {layout}: {len(frames)} frames", flush=True)
