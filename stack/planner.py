@@ -18,6 +18,11 @@ on exact simulator copies, the ceiling to aim for.)
    car's size plus `--margin-x` metres along the road and `--margin-y` across it of
    any predicted path at that moment. The sequence that goes farthest without failing
    is chosen, its first move driven, and everything is planned again next decision.
+   With --keep-brake, a first move is only fully allowed if, after it, braking every
+   decision (for the rest of the plan and its check) also stays clear of every car not
+   behind us: a fail-safe, so the planner can't count on a lane change it hasn't
+   started (being hit from behind while braking is the follower's to avoid). Moves
+   that fail this rank below every move that passes, above any that comes too close.
    If every sequence fails, the one that stays clear longest is chosen (usually
    braking or moving away), not the one that goes farthest.
 
@@ -51,6 +56,7 @@ NAMES = {0: "LANE_LEFT", 1: "IDLE", 2: "LANE_RIGHT", 3: "FASTER", 4: "SLOWER"}
 IDLE, SLOWER = 1, 4
 CRASH = -1_000_000.0  # any plan that stays clear beats any that doesn't
 LATER = 1_000.0  # among plans that don't stay clear, each frame longer clear is worth more than any distance
+NO_BRAKE = 100_000.0  # with --keep-brake: a clear plan with no safe way to brake ranks below every one with it
 LENGTH, WIDTH = 5.0, 2.0
 
 _env = None
@@ -188,14 +194,32 @@ def tail_value(ego: Ego, paths: np.ndarray, state: tuple, frame: int, args) -> t
     return 0.0, latest
 
 
+def can_brake(ego: Ego, front: np.ndarray, frame: int, decisions: int, args) -> bool:
+    """From the ego's current state, does braking every decision stay clear of `front` (the paths not behind us)?"""
+    state = ego.save()
+    for _ in range(decisions):
+        _metres, hit = run(ego, front, SLOWER, frame, args)
+        if hit is not None:
+            ego.load(state)
+            return False
+        frame += frames_per_decision()
+    ego.load(state)
+    return True
+
+
 def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args) -> tuple[float, list[int]]:
     """The best plan's value and its moves (fewer than `depth` if it comes too close before the end)."""
     ego.load(state)
     best, best_moves = None, [IDLE]
+    keep_brake = getattr(args, "keep_brake", False) and frame == 0 and depth == args.depth
+    if keep_brake:
+        front = paths[paths[:, 0, 0] > ego.car.position[0] - LENGTH]
     for move in ego.moves():
         ego.load(state)
         metres, hit = run(ego, paths, move, frame, args)
         rest_moves = []
+        no_brake = keep_brake and hit is None and not can_brake(
+            ego, front, frame + frames_per_decision(), args.depth - 1 + args.tail, args)
         if hit is not None:
             value = failed(hit, metres)
         elif depth > 1:
@@ -206,6 +230,8 @@ def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args
             value = metres + tail if hit is None else failed(hit, metres)
         else:
             value = metres
+        if no_brake and value > CRASH / 2:
+            value -= NO_BRAKE
         if best is None or value > best:
             best, best_moves = value, [move] + rest_moves
     return best, best_moves
@@ -245,6 +271,8 @@ def main():
     parser.add_argument("--tail", type=int, default=2, help="Decisions each plan is checked past its end.")
     parser.add_argument("--margin-x", type=float, default=2.0, help="Metres kept clear along the road, beyond touching.")
     parser.add_argument("--margin-y", type=float, default=0.5, help="Metres kept clear across the road, beyond touching.")
+    parser.add_argument("--keep-brake", action="store_true",
+                        help="Prefer first moves after which braking alone still stays clear (a fail-safe).")
     parser.add_argument("--target-speeds", type=float, nargs="+",
                         help="Speeds FASTER and SLOWER step between, like 0 5 10 15 20 25 30. Defaults to highway-env's 20 25 30.")
     parser.add_argument("--workers", type=int, default=config.N_ENVS)
@@ -260,7 +288,7 @@ def main():
         config.ENV_CONFIG = {**config.ENV_CONFIG, "action": {"type": "DiscreteMetaAction", "target_speeds": args.target_speeds}}
         speeds = "_speeds" + "-".join(f"{s:g}" for s in args.target_speeds)
     out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "path_planner") / (
-        f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_mx{args.margin_x:g}"
+        f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_mx{args.margin_x:g}{'_keepbrake' if args.keep_brake else ''}"
         f"_my{args.margin_y:g}{f'_p{args.min_prob:g}' if args.paths else ''}{speeds}_seed{args.seed}_n{args.episodes}")
     out.mkdir(parents=True)
     write_about(out, args.change, args.hypothesis, more="Running; the result is added when it ends.")

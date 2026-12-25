@@ -23,6 +23,7 @@ scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
 | Planner with learned prediction (`--predict learned`, `stack/predictor.py` (removed 2026-12-24; in git history up to 29f4422)) | — | 25% (251 crashes), 932 m, 29.0 m/s |
 | Planner with perfect prediction, guided search (RL model's top 2 moves), depth 5 | 0% (0 crashes), 1,171 m, 29.3 m/s | not run |
 | Realistic planner: learned paths, geometry check, speeds 0 to 30 (`stack/planner.py`) | — | 1.9% (19 crashes), 1,121 m, 28.4 m/s |
+| The same plus a safe way to brake (`--keep-brake`) | — | 0.6% (6 crashes), 1,084 m, 27.2 m/s |
 | Top RL model: DQN at 2 decisions a second, speeds 10 to 30, after three practice rounds on its own crashes (1.28M, `best_model.zip`) | 4%, 1,129 m, 29.2 m/s | 5%, 1,126 m, 29.2 m/s |
 | RL at 2 decisions a second after one round of pre-crash starts (960k, `best_model.zip`) | 9%, 1,113 m, 29.3 m/s | 11%, 1,103 m, 29.3 m/s |
 | Best at 1 decision a second: round 3 of pre-crash starts (900k, `best_model.zip`) | 12%, 1,077 m, 28.6 m/s | 11%, 1,067 m, 28.5 m/s |

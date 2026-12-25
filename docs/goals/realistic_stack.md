@@ -1,6 +1,6 @@
 # Goal: a driver built the way real autonomous vehicles are
 
-Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts.
+Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts, and **0.6% (6 crashes), 1,084 m** with a fail-safe rule (`--keep-brake`), safer than the Oracle (1.4%).
 
 **Names used here (2026-12-24):**
 
@@ -188,7 +188,8 @@ On all 1,000 unseen layouts (depth 3, tail 2):
 |---|---|---|---|
 | Constant velocity | 20 to 30 | 11.0% | 1,059 m |
 | Constant velocity | 0 to 30 | 7.4% | 1,069 m |
-| **Learned, 3 per car (those at least 10% likely)** | **0 to 30** | **1.9%** | **1,121 m** |
+| Learned, 3 per car (those at least 10% likely) | 0 to 30 | 1.9% | 1,121 m |
+| **Learned, plus a safe way to brake (`--keep-brake`)** | **0 to 30** | **0.6%** | **1,084 m** |
 | *Simulator-based planner, perfect prediction* | *20 to 30* | *1.4%* | *1,155 m* |
 
 With 20 to 30 m/s, a car ahead slower than 20 m/s blocked every plan; constant
@@ -197,6 +198,29 @@ velocity also missed cars already braking (traced on layouts 2,000,013 and
 rather than one guess keeps the planner from betting on a single future, the
 trap the step-by-step learned predictor fell into (25%). This realistic planner
 is nearly as safe as the one that knows the future, though about 35 m shorter.
+
+**Why the 19 crashes happened (2026-12-24, `stack/plan_viewer.py` and traces).**
+13 were the Planner's fault: the car it hit followed its forecast within about 0.5 m,
+but it kept choosing "keep going now, slow down or change lane next second". Safety
+was pass/fail and distance decided among passing plans, so it always waited until the
+last moment that still passed, and replanning each second put the slow-down or lane
+change off again. In 11 of the 13, braking alone had already been too late for 1 to 4
+seconds. Then small changes in the fresh forecasts left no clear plan. On layout
+2,000,143 the right lane was open at decision 15 (turning right there, or even at 16,
+finishes the drive in the simulator), but it kept going at 30 m/s behind a 19 m/s car
+and crashed at 17. The other 6 were missed lane changes early in the drive (decisions
+2 to 6): another car moved 2 to 3.5 m sideways off its forecast, usually into the lane
+we were moving into. The Oracle drove all 19 layouts without crashing.
+
+**Fail-safe (`--keep-brake`).** A first move is only fully allowed if, after it,
+braking every decision for the rest of the plan and its check stays clear of every
+car not behind us (being hit from behind while braking is the follower's to avoid;
+the forecasts don't react to us). Moves that fail this rank below every move that
+passes. Real planners keep such a fail-safe or safe-stop trajectory (Mobileye's RSS
+is one form). Result: **0.6% (6 crashes), 1,084 m, 27.2 m/s**, against 1.9% and
+1,121 m. 15 of the 19 crashes are gone; the 4 left (2,000,088, 2,000,361, 2,000,582,
+2,000,796) are all from the missed-lane-change group, and 2 are new (2,000,229 at
+decision 27, 2,000,442 at 4). It costs 37 m a drive, from braking earlier.
 
 ## The plan
 
