@@ -39,8 +39,7 @@ import highway_env
 import numpy as np
 from highway_env.road.road import Road
 
-from stack.paths import HORIZON, PathNet
-from stack.predictor import features
+from stack.paths import HORIZON, PathNet, features
 
 gym.register_envs(highway_env)
 

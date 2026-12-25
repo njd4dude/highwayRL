@@ -16,7 +16,7 @@ On the first 200 unseen layouts (seeds 2,000,000 to 2,000,199):
 | Driver | Knows the future? | Learning? | Crashes | Distance |
 |---|---|---|---|---|
 | `stack/lookahead.py`, perfect foresight | yes (exact simulator copies) | no | 0.5% | 1,162 m |
-| `stack/lookahead.py --predict constant-velocity` | no: every other car keeps its speed and heading | no | 5.5% | 1,112 m |
+| `stack/lookahead.py --predict constant-velocity` (removed 2026-12-24; in git history up to 29f4422) | no: every other car keeps its speed and heading | no | 5.5% | 1,112 m |
 | Top RL model on the 1,000 unseen layouts (round 3, 900k, `best_model.zip`) | no | yes (DQN) | 12% | 1,077 m |
 | RL, round 1 (580k, `model.zip`) | no | yes (DQN) | 10% | 1,076 m |
 
@@ -47,8 +47,8 @@ about):
 |---|---|---|---|
 | Perception | Find cars, lanes and obstacles from cameras, lidar and radar | Limited range, noise, missed objects, occlusion (a car hidden behind another), delay | Missing: the planner sees the true state |
 | Tracking | Follow each object over time, estimate its speed | Noisy speeds, especially for objects just seen | Missing |
-| Prediction | Forecast what others will do in the next few seconds | The future is uncertain and has several possibilities | Constant velocity (`--predict constant-velocity`) |
-| Planning | Choose a trajectory that's safe, makes progress and is comfortable | A compute budget (about 100 ms), safety margins, comfort limits, traffic rules | `stack/lookahead.py`: every 3-move sequence, farthest without crashing |
+| Prediction | Forecast what others will do in the next few seconds | The future is uncertain and has several possibilities | Learned multi-path forecasts (`stack/paths.py`); constant velocity as the baseline |
+| Planning | Choose a trajectory that's safe, makes progress and is comfortable | A compute budget (about 100 ms), safety margins, comfort limits, traffic rules | `stack/path_planner.py`: every 3-move sequence, farthest without coming too close to a predicted path (`stack/lookahead.py` is the same search on exact simulator copies, the oracle) |
 | Control | Steer, brake and accelerate to follow the trajectory | Vehicle dynamics, actuator delay | highway-env's car controller |
 
 ## How professionals debug these systems
@@ -80,7 +80,7 @@ about):
 
 ## Progress (2026-12-23)
 
-Steps 4 and 6 came first, ahead of perception. `stack/predictor.py` learns each
+Steps 4 and 6 came first, ahead of perception. `stack/predictor.py` (removed 2026-12-24; in git history up to 29f4422) learned each
 car's next-second acceleration and lane change from what a sensor could see (its
 speed, lateral motion, and the gap and speed difference to the nearest car ahead
 and behind in its own and neighbouring lanes), from 1.1 million examples on
@@ -222,3 +222,14 @@ constraint, and the viewer is how failures get found and understood.
 - `rl/correct_crashes.py` and `rl/demos.py`: correct a model's crashes by keyboard,
   and train on rewards plus the corrections (DQfD margin loss). Built and
   tested; 9 crashes corrected so far, no training run yet.
+
+**Cleanup (2026-12-24).** Removed the step-by-step learned predictor
+(`stack/predictor.py`) and `stack/lookahead.py`'s `--predict constant-velocity` and
+`--predict learned`. Both kept the simulator inside the planner (it still moved the
+cars and checked for crashes), so neither was a realistic driver, and
+`stack/path_planner.py` replaces them (its own `--predict constant-velocity` is the
+baseline). The code to describe each car to a network moved to `stack/paths.py`.
+`stack/lookahead.py` stays as the oracle: the same search on exact simulator copies,
+the ceiling for the realistic planner. `stack/plan_view.py` films what the realistic
+planner predicted and planned at each decision. Results above stay as they were;
+the removed code is in git history up to 29f4422.

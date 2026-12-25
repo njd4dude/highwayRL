@@ -8,17 +8,17 @@ horizon planning). Each finished sequence is then checked `--tail` decisions
 further by holding the lane, braking if that crashes, so a plan that only
 crashes just past the horizon still counts as a crash.
 
-With --predict perfect (the default) the copies give the exact future: the other cars react to its moves exactly as
+The copies give the exact future: the other cars react to its moves exactly as
 they will in the real episode. So it shows how far a driver could go on these
 layouts when it knows what traffic will do: a floor for the best possible
-distance, not a realistic driver. A deeper search could do better.
+distance, not a realistic driver (real teams call this an oracle). A deeper search could do better.
+The realistic planner, which has only predictions, is stack/path_planner.py; this
+one is its ceiling.
 
 Usage (every run needs --hypothesis and --change, as in train.py):
     python -m stack.lookahead --hypothesis "..." --change "..."   # layouts 2,000,000 to 2,000,099, depth 3
     python -m stack.lookahead --episodes 1000 --depth 4 ...
     python -m stack.lookahead --seed 0 --episodes 200 ...  # the 200 fixed layouts
-    python -m stack.lookahead --predict constant-velocity ...       # guess other cars keep their speed and heading
-    python -m stack.lookahead --predict learned --predictor runs/fast_highway/predictor/<net> ...  # stack/predictor.py
     python -m stack.lookahead --guide runs/<run> --top-k 2 --depth 5 ...  # guided search, below
 
 Guided search (--guide): instead of trying every move at every step of a plan, a
@@ -48,7 +48,6 @@ from tools.about import write_about
 import gymnasium as gym
 import highway_env
 import numpy as np
-from highway_env.vehicle.kinematics import Vehicle
 
 gym.register_envs(highway_env)
 
@@ -56,17 +55,13 @@ IDLE, SLOWER = 1, 4
 CRASH = -10_000.0  # worse than any distance, so any plan that survives beats one that crashes
 
 _env = None  # one simulator per worker process
-_net = None  # the learned predictor, with --predict learned
 _guide, _top_k = None, None  # the RL model that ranks moves, with --guide
 
 
-def use_env_config(env_config: dict, predictor: str | None = None, guide: str | None = None, top_k: int = 2) -> None:
-    """Set each worker's env settings (workers start fresh, from config.py's), and load the predictor and guide."""
-    global _net, _guide, _top_k
+def use_env_config(env_config: dict, guide: str | None = None, top_k: int = 2) -> None:
+    """Set each worker's env settings (workers start fresh, from config.py's), and load the guide."""
+    global _guide, _top_k
     config.ENV_CONFIG = env_config
-    if predictor:
-        from stack.predictor import Net
-        _net = Net.load(Path(predictor) / "net.npz")
     if guide:
         from stable_baselines3 import DQN
         path = Path(guide) / "best_model.zip"
@@ -102,9 +97,6 @@ def load(sim, state: bytes) -> None:
 
 def step(sim, action: int) -> tuple[float, bool, bool]:
     """One decision on the simulator: metres covered, crashed, episode over."""
-    if _net is not None:
-        from stack.predictor import prepare
-        prepare(sim, _net)  # predicted cars choose their next decision; real ones are left alone
     _obs, _reward, terminated, truncated, info = sim.step(action)
     return info["speed"] / config.decisions_per_second(), bool(info["crashed"]), terminated or truncated
 
@@ -148,30 +140,9 @@ def plan(sim, state: bytes, depth: int, tail: int) -> tuple[float, int | None]:
     return best, best_action
 
 
-def imagine(sim, state: bytes, predict: str) -> bytes:
-    """The world the planner searches: the real one, or a guess at it.
-
-    "perfect" plans on exact copies, so it knows what traffic will do. "constant-velocity"
-    plans on a copy where every other car keeps its current speed and heading, the
-    simplest prediction a real car could make: no braking, no reacting to us.
-    """
-    if predict == "perfect":
-        return state
-    load(sim, state)
-    if predict == "learned":
-        from stack.predictor import make_learned
-        make_learned(sim)
-        return save(sim)
-    for vehicle in sim.road.vehicles:
-        if vehicle is not sim.vehicle:
-            vehicle.__class__ = Vehicle  # no driver: it just keeps going
-            vehicle.action = {"steering": 0, "acceleration": 0}
-    return save(sim)
-
-
-def drive(args: tuple[int, int, int, str]) -> dict:
+def drive(args: tuple[int, int, int]) -> dict:
     """Drive one layout with the planner. Returns the same fields evaluate.py does."""
-    layout, depth, tail, predict = args
+    layout, depth, tail = args
     env = get_env()
     env.reset(seed=layout)
     sim = env.unwrapped
@@ -179,7 +150,7 @@ def drive(args: tuple[int, int, int, str]) -> dict:
     distance, steps, crashed, actions = 0.0, 0, False, []
     while True:
         state = save(sim)
-        _value, action = plan(sim, imagine(sim, state, predict), depth, tail)
+        _value, action = plan(sim, state, depth, tail)
         load(sim, state)
         metres, crashed, over = step(sim, action)
         distance += metres
@@ -197,10 +168,6 @@ def main():
     parser.add_argument("--seed", type=int, default=2_000_000, help="First layout (the unseen-layout set by default).")
     parser.add_argument("--depth", type=int, default=3, help="Decisions planned ahead.")
     parser.add_argument("--tail", type=int, default=2, help="Decisions each plan is checked past its end.")
-    parser.add_argument("--predict", choices=["perfect", "constant-velocity", "learned"], default="perfect",
-                        help="Plan on exact copies (perfect), guess every other car keeps its speed and heading "
-                             "(constant-velocity), or drive them by a trained predictor (learned, with --predictor).")
-    parser.add_argument("--predictor", type=Path, help="A stack/predictor.py net folder, for --predict learned.")
     parser.add_argument("--guide", type=Path, help="An RL run folder whose model ranks the moves (guided search); "
                                                    "without it every available move is tried.")
     parser.add_argument("--top-k", type=int, default=2, help="With --guide, how many of its top moves to explore at each step.")
@@ -210,8 +177,6 @@ def main():
     parser.add_argument("--hypothesis", required=True, help="Why this run: what it should show. Goes in about.txt.")
     parser.add_argument("--change", required=True, help="What this run is, or what differs from the last one. Goes in about.txt.")
     args = parser.parse_args()
-    if (args.predict == "learned") != (args.predictor is not None):
-        parser.error("--predictor goes with --predict learned, and only with it")
 
     layouts = list(range(args.seed, args.seed + args.episodes))
     speeds = ""
@@ -219,18 +184,18 @@ def main():
         config.ENV_CONFIG = {**config.ENV_CONFIG, "action": {"type": "DiscreteMetaAction", "target_speeds": args.target_speeds}}
         speeds = "_speeds" + "-".join(f"{s:g}" for s in args.target_speeds)
     guided = f"_guide{args.top_k}" if args.guide else ""
-    out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "lookahead") / f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}{guided}{speeds}_seed{args.seed}_n{args.episodes}"
+    out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "lookahead") / f"{datetime.now():%Y%m%d_%H%M%S}_perfect_depth{args.depth}_tail{args.tail}{guided}{speeds}_seed{args.seed}_n{args.episodes}"
     out.mkdir(parents=True)
     write_about(out, args.change, args.hypothesis, more="Running; the result is added when it ends.")
-    print(f"Driving {len(layouts)} layouts from {args.seed}, {args.predict} prediction, depth {args.depth}, tail {args.tail}, "
+    print(f"Driving {len(layouts)} layouts from {args.seed}, depth {args.depth}, tail {args.tail}, "
           f"{args.workers} workers -> {out}")
 
     started = time.time()
     results = []
     with Pool(args.workers, initializer=use_env_config,
-              initargs=(config.ENV_CONFIG, str(args.predictor) if args.predictor else None,
+              initargs=(config.ENV_CONFIG,
                         str(args.guide) if args.guide else None, args.top_k)) as pool:
-        for i, result in enumerate(pool.imap(drive, [(layout, args.depth, args.tail, args.predict) for layout in layouts]), 1):
+        for i, result in enumerate(pool.imap(drive, [(layout, args.depth, args.tail) for layout in layouts]), 1):
             results.append(result)
             if i % max(1, len(layouts) // 20) == 0 or i == len(layouts):
                 crash_rate = np.mean([r["crashed"] for r in results])
@@ -248,7 +213,7 @@ def main():
                                                       summary=summary, episodes=results), indent=1, default=str))
     with open(out.parent / "eval.txt", "a") as log:
         log.write(f"{datetime.now():%Y-%m-%dT%H:%M}  {out.name}  episodes={len(layouts)}  seed={args.seed}  "
-                  f"predict={args.predict}  depth={args.depth}  tail={args.tail}  {summary}  ({time.time() - started:.0f}s)\n")
+                  f"predict=perfect  depth={args.depth}  tail={args.tail}  {summary}  ({time.time() - started:.0f}s)\n")
     write_about(out, args.change, args.hypothesis,
                 result=f"{crash_rate:.0%} crashes, {distance.mean():,.0f} m, {mean_speed:.1f} m/s "
                        f"({len(layouts)} layouts from {args.seed:,})")

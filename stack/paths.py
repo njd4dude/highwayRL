@@ -1,7 +1,7 @@
 """Predict each other car's path for the next 6 s: several possible paths, each with a probability.
 
 This is the kind of prediction real driving stacks use. Once per decision, from what a
-sensor could see around each car (the same 28 features as stack/predictor.py: its speed,
+sensor could see around each car (28 features: its speed,
 lateral motion, and the gap and speed difference to the nearest car ahead and behind in
 its own and neighbouring lanes), a network gives MODES possible paths: its position at
 each of the next HORIZON seconds, and how likely each path is. Paths are predicted all
@@ -19,7 +19,7 @@ probabilities learn which path is right, so the paths spread over different beha
     python -m stack.paths score <net folder> --episodes 100
 
 collect drives layouts from 3,000,000 with the 1 decision a second RL model plus 10%
-random moves, as stack/predictor.py does, recording every car's position each second.
+random moves, recording every car's position each second.
 score measures, on layouts from 3,900,000 and for cars within 100 m of ours: minADE and
 minFDE (the error of the best of the paths, the standard multi-path score), the error
 of the most likely path, and constant velocity's, at 3 s and 6 s.
@@ -36,10 +36,71 @@ from tools.about import write_about
 import gymnasium as gym
 import highway_env
 import numpy as np
-
-from stack.predictor import DATA_SEED, SCORE_SEED, NEAR, ego_model, features
+from highway_env.vehicle.kinematics import Vehicle
 
 gym.register_envs(highway_env)
+
+EGO_RUN = Path("runs/fast_highway/crash2/fast-penalty2-lr25-seed1_chain/precrash30-500k-lrto2.5-eps10-crash5/"
+               "20261214_195844_dqn_900k-fast-penalty5-lr25to2.5-precrash30-eps10-seed1-resumed")
+DATA_SEED = 3_000_000
+SCORE_SEED = 3_900_000
+GAP = 100.0  # metres: gaps beyond this, or no car, read as this
+LANE_WIDTH = 4.0
+NEAR = 100.0  # metres: cars this close to ours are scored
+
+
+def lane_count(sim) -> int:
+    return sim.config["lanes_count"]
+
+
+def state_arrays(vehicles) -> dict:
+    """What can be seen of each car, as arrays."""
+    return dict(
+        x=np.array([v.position[0] for v in vehicles]),
+        y=np.array([v.position[1] for v in vehicles]),
+        speed=np.array([v.speed for v in vehicles]),
+        vy=np.array([v.speed * np.sin(v.heading) for v in vehicles]),
+        acc=np.array([v.action.get("acceleration", 0.0) if v.action else 0.0 for v in vehicles]),
+        lane=np.array([v.lane_index[2] for v in vehicles]),
+    )
+
+
+def features(sim) -> tuple[list, np.ndarray]:
+    """The other cars and one feature row each (our car is among their neighbours)."""
+    vehicles = sim.road.vehicles
+    s = state_arrays(vehicles)
+    lanes = lane_count(sim)
+    others = [i for i, v in enumerate(vehicles) if v is not sim.vehicle]
+    dx = s["x"][None, :] - s["x"][:, None]  # [i, j]: how far car j is ahead of car i
+    dv = s["speed"][None, :] - s["speed"][:, None]
+    length = Vehicle.LENGTH
+    rows = []
+    for i in others:
+        row = [s["speed"][i] / 30, s["acc"][i] / 5, (s["y"][i] - LANE_WIDTH * s["lane"][i]) / LANE_WIDTH,
+               s["vy"][i] / 5]
+        row += list(np.eye(lanes)[s["lane"][i]])
+        for side in (-1, 0, 1):
+            lane = s["lane"][i] + side
+            exists = 0 <= lane < lanes
+            row.append(float(exists))
+            in_lane = (s["lane"] == lane)
+            in_lane[i] = False
+            for ahead in (True, False):
+                mask = in_lane & ((dx[i] > 0) if ahead else (dx[i] <= 0))
+                if exists and mask.any():
+                    j = np.where(mask)[0][np.argmin(np.abs(dx[i][mask]))]
+                    gap = min(abs(dx[i, j]) - length, GAP)
+                    row += [gap / GAP, dv[i, j] / 10, 1.0]
+                else:
+                    row += [1.0, 0.0, 0.0]
+        rows.append(row)
+    return [vehicles[i] for i in others], np.array(rows, dtype=np.float32)
+
+
+def ego_model():
+    from stable_baselines3 import DQN
+    return DQN.load(EGO_RUN / "best_model.zip", device="cpu")
+
 
 HORIZON = 6  # seconds of path predicted
 MODES = 3

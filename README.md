@@ -56,8 +56,10 @@ python -m rl.evaluate                    # score the newest run on the reward it
 python -m rl.evaluate --record all       # videos of every scored episode (or crashes, or none)
 python -m rl.record_video --watch        # watch the newest run live in a window
 
-python -m stack.lookahead                     # the planner on 100 unseen layouts, perfect foresight
-python -m stack.lookahead --predict constant-velocity  # guessing other cars keep their speed and heading
+python -m stack.lookahead                     # the oracle planner on 100 unseen layouts: plans on exact simulator copies
+python -m stack.paths collect|train|score ...  # the path predictor: each car's possible paths for the next 6 s
+python -m stack.path_planner --paths runs/fast_highway/paths/<net> ...  # the realistic planner: predicted paths, no simulator inside
+python -m stack.plan_view runs/fast_highway/path_planner/<run>  # videos of what it predicted and planned
 
 tensorboard --logdir runs   # watch training
 ```
