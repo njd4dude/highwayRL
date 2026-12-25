@@ -72,23 +72,33 @@ def frames_per_decision() -> int:
     return config.ENV_CONFIG.get("simulation_frequency", 5) // config.decisions_per_second()
 
 
-def predicted_paths(sim, predict: str, min_prob: float) -> np.ndarray:
-    """Every path to keep clear of: (paths x frames x 2) positions, one per frame over HORIZON seconds."""
+def predicted_paths(sim, predict: str, min_prob: float, details: bool = False):
+    """Every path to keep clear of: (paths x frames x 2) positions, one per frame over HORIZON seconds.
+
+    With `details`, also each path's car (an index into the other cars), its probability,
+    and whether it's that car's most likely path.
+    """
     fpd = frames_per_decision()
     vehicles, x = features(sim)
     now = np.array([v.position for v in vehicles])
     vel = np.array([[v.speed * np.cos(v.heading), v.speed * np.sin(v.heading)] for v in vehicles])
     seconds = np.arange(1, HORIZON * fpd + 1) / fpd  # frame times
     if predict == "constant-velocity":
-        return now[:, None, :] + vel[:, None, :] * seconds[None, :, None]
+        paths = now[:, None, :] + vel[:, None, :] * seconds[None, :, None]
+        n = len(vehicles)
+        return (paths, np.arange(n), np.ones(n), np.ones(n, bool)) if details else paths
     offsets, p = _net(x, vel)  # cars x modes x HORIZON x 2
     keep = p >= min_prob
     keep[np.arange(len(p)), p.argmax(1)] = True  # always the most likely path
     knots = np.concatenate([np.zeros((*offsets.shape[:2], 1, 2)), offsets], axis=2)  # with t=0
     t_knots = np.arange(HORIZON + 1)
+    cars, modes = np.where(keep)
     lerp = np.stack([np.stack([np.interp(seconds, t_knots, knots[..., d][c, m]) for d in range(2)], -1)
-                     for c, m in zip(*np.where(keep))])
-    return now[np.where(keep)[0]][:, None, :] + lerp
+                     for c, m in zip(cars, modes)])
+    paths = now[cars][:, None, :] + lerp
+    if details:
+        return paths, cars, p[cars, modes], modes == p.argmax(1)[cars]
+    return paths
 
 
 class Ego:
@@ -175,16 +185,18 @@ def tail_value(ego: Ego, paths: np.ndarray, state: tuple, frame: int, args) -> t
     return 0.0, latest
 
 
-def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args) -> tuple[float, int]:
+def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args) -> tuple[float, list[int]]:
+    """The best plan's value and its moves (fewer than `depth` if it comes too close before the end)."""
     ego.load(state)
-    best, best_move = None, IDLE
+    best, best_moves = None, [IDLE]
     for move in ego.moves():
         ego.load(state)
         metres, hit = run(ego, paths, move, frame, args)
+        rest_moves = []
         if hit is not None:
             value = failed(hit, metres)
         elif depth > 1:
-            rest = plan(ego, paths, ego.save(), depth - 1, frame + frames_per_decision(), args)[0]
+            rest, rest_moves = plan(ego, paths, ego.save(), depth - 1, frame + frames_per_decision(), args)
             value = rest + metres if rest > CRASH / 2 else rest  # a failed rest keeps its frame-based value
         elif args.tail:
             tail, hit = tail_value(ego, paths, ego.save(), frame + frames_per_decision(), args)
@@ -192,8 +204,8 @@ def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args
         else:
             value = metres
         if best is None or value > best:
-            best, best_move = value, move
-    return best, best_move
+            best, best_moves = value, [move] + rest_moves
+    return best, best_moves
 
 
 def drive(job: tuple) -> dict:
@@ -206,7 +218,8 @@ def drive(job: tuple) -> dict:
     while True:
         paths = predicted_paths(sim, args.predict, args.min_prob)
         ego = Ego(sim)
-        _value, action = plan(ego, paths, ego.save(), args.depth, 0, args)
+        _value, moves = plan(ego, paths, ego.save(), args.depth, 0, args)
+        action = moves[0]
         _obs, _r, terminated, truncated, info = env.step(action)
         distance += info["speed"] / config.decisions_per_second()
         steps += 1
