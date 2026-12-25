@@ -185,7 +185,7 @@ scoring noise; "one run" means a single run each, so it could be luck.
   was fixed to the 3-lane ±12 m for this; with highway-env's default 4-lane
   scale it crashed 52%.
 - **A planner that sees the future drove 1,167 m with no crashes (100
-  layouts).** `stack/lookahead.py` copies the simulator before each decision, tries
+  layouts).** `stack/oracle.py` copies the simulator before each decision, tries
   every 3-move sequence (each checked 2 more decisions by holding the lane or
   braking), and drives the first move of the farthest one that doesn't crash.
   On the first 100 unseen layouts (seeds 2,000,000 to 2,000,099): 0% crashes,
@@ -198,7 +198,7 @@ scoring noise; "one run" means a single run each, so it could be luck.
   planner is only a floor for the best possible distance: the model went
   farther on 11 of the 100 layouts, so a deeper search would do better.
 - **Planning on a simple guess of the future beat the best model (100
-  layouts).** `stack/lookahead.py --predict constant-velocity` (removed 2026-12-24; in git history up to 29f4422) plans the same way, but in
+  layouts).** `stack/oracle.py --predict constant-velocity` (removed 2026-12-24; in git history up to 29f4422) plans the same way, but in
   copies where every other car keeps its current speed and heading, so it
   doesn't know the future. On the same 100 unseen layouts: 6% crashes and
   1,104 m at 29.2 m/s, against 0% and 1,167 m with perfect foresight and 7% and

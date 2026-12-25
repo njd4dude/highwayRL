@@ -1,4 +1,4 @@
-"""A driver that plans by trying moves on copies of the simulator: no learning.
+"""The Oracle: plans by trying moves on copies of the simulator, so it knows the true future. No learning.
 
 Before each decision it copies the simulator, tries every sequence of moves
 `--depth` decisions ahead (skipping moves the env says aren't available), and
@@ -12,14 +12,14 @@ The copies give the exact future: the other cars react to its moves exactly as
 they will in the real episode. So it shows how far a driver could go on these
 layouts when it knows what traffic will do: a floor for the best possible
 distance, not a realistic driver (real teams call this an oracle). A deeper search could do better.
-The realistic planner, which has only predictions, is stack/path_planner.py; this
+The realistic planner, which has only predictions, is stack/planner.py; this
 one is its ceiling.
 
 Usage (every run needs --hypothesis and --change, as in train.py):
-    python -m stack.lookahead --hypothesis "..." --change "..."   # layouts 2,000,000 to 2,000,099, depth 3
-    python -m stack.lookahead --episodes 1000 --depth 4 ...
-    python -m stack.lookahead --seed 0 --episodes 200 ...  # the 200 fixed layouts
-    python -m stack.lookahead --guide runs/<run> --top-k 2 --depth 5 ...  # guided search, below
+    python -m stack.oracle --hypothesis "..." --change "..."   # layouts 2,000,000 to 2,000,099, depth 3
+    python -m stack.oracle --episodes 1000 --depth 4 ...
+    python -m stack.oracle --seed 0 --episodes 200 ...  # the 200 fixed layouts
+    python -m stack.oracle --guide runs/<run> --top-k 2 --depth 5 ...  # guided search, below
 
 Guided search (--guide): instead of trying every move at every step of a plan, a
 trained RL model ranks the moves by its Q-values from what it would see there, and

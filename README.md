@@ -56,10 +56,10 @@ python -m rl.evaluate                    # score the newest run on the reward it
 python -m rl.evaluate --record all       # videos of every scored episode (or crashes, or none)
 python -m rl.record_video --watch        # watch the newest run live in a window
 
-python -m stack.lookahead                     # the oracle planner on 100 unseen layouts: plans on exact simulator copies
-python -m stack.paths collect|train|score ...  # the path predictor: each car's possible paths for the next 6 s
-python -m stack.path_planner --paths runs/fast_highway/paths/<net> ...  # the realistic planner: predicted paths, no simulator inside
-python -m stack.plan_view runs/fast_highway/path_planner/<run>  # videos of what it predicted and planned
+python -m stack.oracle                     # the oracle planner on 100 unseen layouts: plans on exact simulator copies
+python -m stack.forecaster collect|train|score ...  # the path predictor: each car's possible paths for the next 6 s
+python -m stack.planner --paths runs/fast_highway/paths/<net> ...  # the realistic planner: predicted paths, no simulator inside
+python -m stack.plan_viewer runs/fast_highway/path_planner/<run>  # videos of what it predicted and planned
 
 tensorboard --logdir runs   # watch training
 ```
@@ -122,8 +122,11 @@ distance curves compare across every group of the same env.
 | `rl/correct_crashes.py` | Correct a model's crashes by keyboard, saving the moves as demonstrations |
 | `rl/demos.py` | Trains on rewards plus those corrections (DQfD margin loss) |
 | **`stack/`** | **The driving stack from the roadmap** |
-| `stack/lookahead.py` | The planner: tries every 3-move sequence (`--predict perfect` or `constant-velocity`) |
-| `stack/compare_lookahead.py` | A model and the planner side by side on the model's crashes |
+| `stack/forecaster.py` | **The Forecaster**: a network that predicts each other car's possible paths for the next 6 s |
+| `stack/planner.py` | **The Planner**: picks moves that stay clear of the Forecaster's paths (or the straight-line forecast). No simulator inside |
+| `stack/plan_viewer.py` | **The Plan viewer**: videos of what the Planner predicted and planned at each decision |
+| `stack/oracle.py` | **The Oracle**: the same kind of search on exact simulator copies, so it knows the future. A cheating ceiling, not a real driver |
+| `stack/compare_oracle.py` | A model and the Oracle side by side on the model's crashes |
 | **`tools/`** | **Helpers** |
 | `tools/compare_videos.py` | Plays two models' pre-crash videos side by side, per start and all in one |
 | `tools/try_env.py` | Plays random actions, to check the install |

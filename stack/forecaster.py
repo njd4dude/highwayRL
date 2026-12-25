@@ -1,4 +1,4 @@
-"""Predict each other car's path for the next 6 s: several possible paths, each with a probability.
+"""The Forecaster: predict each other car's path for the next 6 s: several possible paths, each with a probability.
 
 This is the kind of prediction real driving stacks use. Once per decision, from what a
 sensor could see around each car (28 features: its speed,
@@ -6,7 +6,7 @@ lateral motion, and the gap and speed difference to the nearest car ahead and be
 its own and neighbouring lanes), a network gives MODES possible paths: its position at
 each of the next HORIZON seconds, and how likely each path is. Paths are predicted all
 at once, not step by step, so errors don't feed back into later steps, but the cars
-don't react to what our car plans next (stack/path_planner.py plans against them with a
+don't react to what our car plans next (stack/planner.py plans against them with a
 safety margin instead, and plans again every decision).
 
 Training uses the usual loss for several paths ("winner takes all"): for each example
@@ -14,9 +14,9 @@ only the path closest to what the car really did is moved toward it, and the
 probabilities learn which path is right, so the paths spread over different behaviours
 (keeping on, braking, changing lane).
 
-    python -m stack.paths collect --episodes 2000 --hypothesis ... --change ...
-    python -m stack.paths train <data folder> --hypothesis ... --change ...
-    python -m stack.paths score <net folder> --episodes 100
+    python -m stack.forecaster collect --episodes 2000 --hypothesis ... --change ...
+    python -m stack.forecaster train <data folder> --hypothesis ... --change ...
+    python -m stack.forecaster score <net folder> --episodes 100
 
 collect drives layouts from 3,000,000 with the 1 decision a second RL model plus 10%
 random moves, recording every car's position each second.

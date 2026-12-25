@@ -2,7 +2,7 @@
 
 A trained run's about.txt says what it is and why it was made, from its entry in
 docs/RUN_LOG.md, shortened to the first sentence of each part. train.py writes it
-when a run starts and ends, and lookahead.py writes its own.
+when a run starts and ends, and oracle.py writes its own.
 
 The folders above runs get one too, worked out from their names and the runs in
 them: each env, reward group, chain and chain branch. train.py refreshes them
@@ -92,10 +92,10 @@ FIXED_FOLDERS = {
     "": ("Every run, split first by env, since scores from different envs don't compare.",
          "Inside each env, trained runs are grouped by the reward they trained with."),
     "fast_highway": ("Runs on highway-fast-v0: 3 lanes, 20 cars, 40 s episodes. The env since 2026-12-10.",
-                     "Each folder here is a reward group, apart from lookahead/, the planner."),
+                     "Each folder here is a reward group, apart from lookahead/ (the Oracle), path_planner/ (the Planner) and paths/ (the Forecaster)."),
     "highway_v0": ("Runs on highway-v0: 4 lanes, 50 cars, before 2026-12-10. Frozen; scores don't compare with highway-fast-v0's.",
                    "Each folder here is a reward group, apart from baselines/. Findings: docs/EXPERIMENTS_highway_v0.md"),
-    "fast_highway/lookahead": ("Runs of stack/lookahead.py, the planner: no learning, it tries every short sequence of moves and drives the best.",
+    "fast_highway/lookahead": ("Runs of stack/oracle.py, the Oracle (this folder kept its old name): no learning, on exact simulator copies it tries every short sequence of moves and drives the best.",
                                "Each run's about.txt says what it tested; eval.txt has one score line per run."),
     "highway_v0/baselines": ("Fixed-action and random-action baselines on highway-v0, from tools/try_env.py and early checks.",
                              "eval.txt: always SLOWER, IDLE or FASTER over 200 layouts. random/: videos of random driving."),

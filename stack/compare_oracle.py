@@ -1,15 +1,15 @@
-"""Film a model and the lookahead planner side by side on the layouts the model crashed on.
+"""Film a model and the Oracle (stack/oracle.py) side by side on the layouts the model crashed on.
 
 Plays the model on each layout, and replays the planner's saved moves from a
-lookahead.py run on the same layout, then puts the two videos side by side. The
+oracle.py run on the same layout, then puts the two videos side by side. The
 planner's video stops a few decisions after the point where the model crashed, so
 the pair ends together. Saves one video per layout and all.mp4 with them back to
 back, in the lookahead run's folder:
-    python -m stack.compare_lookahead runs/<run> runs/fast_highway/lookahead/<lookahead run>
-    python -m stack.compare_lookahead runs/<run> runs/fast_highway/lookahead/<lookahead run> --model runs/<run>/model.zip
+    python -m stack.compare_oracle runs/<run> runs/fast_highway/lookahead/<lookahead run>
+    python -m stack.compare_oracle runs/<run> runs/fast_highway/lookahead/<lookahead run> --model runs/<run>/model.zip
 
 Both sides show the usual panel of what the model sees. The planner doesn't use
-it: it plans on copies of the simulator (see lookahead.py).
+it: it plans on copies of the simulator (see oracle.py).
 """
 import argparse
 import json
@@ -51,7 +51,7 @@ def film(layout: int, choose, decisions: int | None = None) -> tuple[list[np.nda
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run_dir", type=Path, help="The model's run folder.")
-    parser.add_argument("lookahead", type=Path, help="A lookahead.py run folder (with results.json).")
+    parser.add_argument("lookahead", type=Path, help="A oracle.py run folder (with results.json).")
     parser.add_argument("--model", type=Path, help="A .zip to use instead of the run's best_model.zip.")
     parser.add_argument("--label", default="model", help="The model's label in the videos.")
     args = parser.parse_args()

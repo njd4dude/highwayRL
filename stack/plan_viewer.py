@@ -1,4 +1,4 @@
-"""Videos that show what the realistic planner (stack/path_planner.py) saw and planned.
+"""The Plan viewer: videos that show what the Planner (stack/planner.py) saw and planned.
 
 For each layout it replays the planner's drive (checking every decision against
 results.json) and draws, frame by frame, from above:
@@ -18,8 +18,8 @@ results.json) and draws, frame by frame, from above:
 
 The road is stretched across (lanes look wider than they are) so 200 m fit.
 
-    python -m stack.plan_view runs/fast_highway/path_planner/<run>              # its crashes
-    python -m stack.plan_view runs/fast_highway/path_planner/<run> --layouts 2000009 2000025
+    python -m stack.plan_viewer runs/fast_highway/path_planner/<run>              # its crashes
+    python -m stack.plan_viewer runs/fast_highway/path_planner/<run> --layouts 2000009 2000025
 
 Writes <run>/plan_view/layout-<id>.mp4 and all.mp4.
 """
@@ -38,7 +38,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.patches import Rectangle
 
-from stack import path_planner as pp
+from stack import planner as pp
 
 SECOND_COLOURS = ["#e6194b", "#f58231", "#ffe119", "#3cb44b", "#42d4f4", "#911eb4"]  # 1 s .. 6 s
 BEHIND, AHEAD = 40, 160  # metres shown around our car
@@ -209,7 +209,7 @@ def film(layout: int, episode: dict, args, last: int) -> list[np.ndarray]:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("run_dir", type=Path, help="A stack/path_planner.py run folder.")
+    parser.add_argument("run_dir", type=Path, help="A stack/planner.py run folder.")
     parser.add_argument("--layouts", type=int, nargs="+", help="Layouts to film. Defaults to the ones it crashed on.")
     parser.add_argument("--last", type=int, default=10, help="Decisions to show before the end.")
     cli = parser.parse_args()

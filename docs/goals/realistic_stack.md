@@ -2,6 +2,21 @@
 
 Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts.
 
+**Names used here (2026-12-24):**
+
+| Name | What it is | File | Run folder |
+|---|---|---|---|
+| **Forecaster** | Network that predicts each other car's possible paths for the next 6 s | `stack/forecaster.py` | `runs/fast_highway/paths/` |
+| **Straight-line forecast** | Every car keeps its speed and lane: the baseline | `stack/planner.py --predict constant-velocity` | |
+| **Planner** | Picks moves that stay clear of the forecast paths, no simulator inside | `stack/planner.py` | `runs/fast_highway/path_planner/` |
+| **Oracle** | The same kind of search on exact simulator copies: knows the future, a ceiling | `stack/oracle.py` | `runs/fast_highway/lookahead/` |
+| **DQN driver** | The RL model, trained by trial and error | `rl/train.py` | reward groups in `runs/fast_highway/` |
+| **Plan viewer** | Videos of what the Planner predicted and planned | `stack/plan_viewer.py` | `<Planner run>/plan_view/` |
+
+Until 2026-12-24 these were `stack/paths.py`, `stack/path_planner.py`,
+`stack/lookahead.py` and `stack/plan_view.py`; older text below may say "lookahead
+planner" or "realistic planner". Run folders kept their old names.
+
 The goal is to learn the skills of working on real autonomous vehicles,
 especially debugging them under real-world constraints, by turning this
 project into a small version of a real driving stack. Realism and debugging
@@ -15,8 +30,8 @@ On the first 200 unseen layouts (seeds 2,000,000 to 2,000,199):
 
 | Driver | Knows the future? | Learning? | Crashes | Distance |
 |---|---|---|---|---|
-| `stack/lookahead.py`, perfect foresight | yes (exact simulator copies) | no | 0.5% | 1,162 m |
-| `stack/lookahead.py --predict constant-velocity` (removed 2026-12-24; in git history up to 29f4422) | no: every other car keeps its speed and heading | no | 5.5% | 1,112 m |
+| `stack/oracle.py`, perfect foresight | yes (exact simulator copies) | no | 0.5% | 1,162 m |
+| `stack/oracle.py --predict constant-velocity` (removed 2026-12-24; in git history up to 29f4422) | no: every other car keeps its speed and heading | no | 5.5% | 1,112 m |
 | Top RL model on the 1,000 unseen layouts (round 3, 900k, `best_model.zip`) | no | yes (DQN) | 12% | 1,077 m |
 | RL, round 1 (580k, `model.zip`) | no | yes (DQN) | 10% | 1,076 m |
 
@@ -47,8 +62,8 @@ about):
 |---|---|---|---|
 | Perception | Find cars, lanes and obstacles from cameras, lidar and radar | Limited range, noise, missed objects, occlusion (a car hidden behind another), delay | Missing: the planner sees the true state |
 | Tracking | Follow each object over time, estimate its speed | Noisy speeds, especially for objects just seen | Missing |
-| Prediction | Forecast what others will do in the next few seconds | The future is uncertain and has several possibilities | Learned multi-path forecasts (`stack/paths.py`); constant velocity as the baseline |
-| Planning | Choose a trajectory that's safe, makes progress and is comfortable | A compute budget (about 100 ms), safety margins, comfort limits, traffic rules | `stack/path_planner.py`: every 3-move sequence, farthest without coming too close to a predicted path (`stack/lookahead.py` is the same search on exact simulator copies, the oracle) |
+| Prediction | Forecast what others will do in the next few seconds | The future is uncertain and has several possibilities | Learned multi-path forecasts (`stack/forecaster.py`); constant velocity as the baseline |
+| Planning | Choose a trajectory that's safe, makes progress and is comfortable | A compute budget (about 100 ms), safety margins, comfort limits, traffic rules | `stack/planner.py`: every 3-move sequence, farthest without coming too close to a predicted path (`stack/oracle.py` is the same search on exact simulator copies, the oracle) |
 | Control | Steer, brake and accelerate to follow the trajectory | Vehicle dynamics, actuator delay | highway-env's car controller |
 
 ## How professionals debug these systems
@@ -84,7 +99,7 @@ Steps 4 and 6 came first, ahead of perception. `stack/predictor.py` (removed 202
 car's next-second acceleration and lane change from what a sensor could see (its
 speed, lateral motion, and the gap and speed difference to the nearest car ahead
 and behind in its own and neighbouring lanes), from 1.1 million examples on
-2,000 layouts. `stack/lookahead.py --predict learned` lets it drive every other
+2,000 layouts. `stack/oracle.py --predict learned` lets it drive every other
 car in the planner's imagined futures, while the simulator still moves the cars
 and checks for crashes. Predicting cars within 100 m of ours 3 s ahead on 100
 new layouts:
@@ -127,7 +142,7 @@ rate.
 
 **Guided search instead of trying every sequence (2026-12-24).** Trying every
 move sequence only works because there are 5 moves and 3 decisions; real planners
-search only promising candidates. `stack/lookahead.py --guide <run> --top-k 2` has
+search only promising candidates. `stack/oracle.py --guide <run> --top-k 2` has
 the 900k 1-a-second RL model rank the moves by Q-value at every step of a plan, and
 explores only its top 2. With perfect prediction, on the first 200 unseen layouts:
 
@@ -150,14 +165,14 @@ searches simulated about 110 decisions per real decision (102 to 116), at about
 guided search sees 5 decisions ahead instead of 3.
 
 **A planner built like a real car's, with no simulator inside (2026-12-24).**
-`stack/path_planner.py`: once per decision each other car gets predicted paths
+`stack/planner.py`: once per decision each other car gets predicted paths
 for 6 s, our car's motion for each move sequence comes from a model of our car
 alone (it matches the real car exactly, 0.000 m over 98 decisions), and a
 sequence fails if it comes within the car's size plus 2 m along the road or 0.5 m
 across of any predicted path, checked every 0.2 s. A 1,000-layout run takes about
 4 minutes, against 2.5 hours for the simulator-based planner.
 
-`stack/paths.py` predicts 3 possible paths per car with probabilities (2 layers of
+`stack/forecaster.py` predicts 3 possible paths per car with probabilities (2 layers of
 256, winner-takes-all loss, 900,000 examples from 2,000 layouts). For cars within
 100 m of ours on 100 new layouts:
 
@@ -216,20 +231,20 @@ constraint, and the viewer is how failures get found and understood.
 
 ## Related work in this repo
 
-- `stack/lookahead.py`: the planner (`--predict perfect` or `constant-velocity`).
-- `stack/compare_lookahead.py`: a model and the planner side by side on the model's
+- `stack/oracle.py`: the planner (`--predict perfect` or `constant-velocity`).
+- `stack/compare_oracle.py`: a model and the planner side by side on the model's
   crashes.
 - `rl/correct_crashes.py` and `rl/demos.py`: correct a model's crashes by keyboard,
   and train on rewards plus the corrections (DQfD margin loss). Built and
   tested; 9 crashes corrected so far, no training run yet.
 
 **Cleanup (2026-12-24).** Removed the step-by-step learned predictor
-(`stack/predictor.py`) and `stack/lookahead.py`'s `--predict constant-velocity` and
+(`stack/predictor.py`) and `stack/oracle.py`'s `--predict constant-velocity` and
 `--predict learned`. Both kept the simulator inside the planner (it still moved the
 cars and checked for crashes), so neither was a realistic driver, and
-`stack/path_planner.py` replaces them (its own `--predict constant-velocity` is the
-baseline). The code to describe each car to a network moved to `stack/paths.py`.
-`stack/lookahead.py` stays as the oracle: the same search on exact simulator copies,
-the ceiling for the realistic planner. `stack/plan_view.py` films what the realistic
+`stack/planner.py` replaces them (its own `--predict constant-velocity` is the
+baseline). The code to describe each car to a network moved to `stack/forecaster.py`.
+`stack/oracle.py` stays as the oracle: the same search on exact simulator copies,
+the ceiling for the realistic planner. `stack/plan_viewer.py` films what the realistic
 planner predicted and planned at each decision. Results above stay as they were;
 the removed code is in git history up to 29f4422.

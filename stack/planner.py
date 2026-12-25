@@ -1,13 +1,17 @@
-"""A planner built like a real car's: predicted paths, our own car's motion, and a geometry check.
+"""The Planner, built like a real car's: predicted paths, our own car's motion, and a geometry check.
 
 No simulator inside the planner. Once per decision:
 
+(The Forecaster is stack/forecaster.py; the Oracle, stack/oracle.py, is the same search
+on exact simulator copies, the ceiling to aim for.)
+
+
 1. Prediction: each other car gets one or more possible paths for the next 6 s
-   (`--predict paths`, from stack/paths.py, keeping paths at least `--min-prob` likely;
+   (`--predict paths`, from stack/forecaster.py, keeping paths at least `--min-prob` likely;
    or `--predict constant-velocity`, one straight path at its current velocity).
    They're predicted once and don't react to the plans tried below.
 2. Candidates: every move sequence `--depth` decisions ahead (each then held
-   `--tail` more decisions, keeping on or braking, as in stack/lookahead.py).
+   `--tail` more decisions, keeping on or braking, as in stack/oracle.py).
 3. Our car's motion: each sequence is driven by a copy of our car alone (highway-env's
    car model for one car, no traffic), the way a real car knows its own dynamics.
 4. Safety check: every frame (0.2 s), a sequence fails if our car comes within the
@@ -17,10 +21,10 @@ No simulator inside the planner. Once per decision:
    If every sequence fails, the one that stays clear longest is chosen (usually
    braking or moving away), not the one that goes farthest.
 
-    python -m stack.path_planner --predict paths --paths runs/fast_highway/paths/<net> --hypothesis ... --change ...
-    python -m stack.path_planner --predict constant-velocity ...
+    python -m stack.planner --predict paths --paths runs/fast_highway/paths/<net> --hypothesis ... --change ...
+    python -m stack.planner --predict constant-velocity ...
 
-Scores and folders match stack/lookahead.py: runs/fast_highway/path_planner/, with
+Scores and folders match stack/oracle.py: runs/fast_highway/path_planner/, with
 results.json, about.txt and a line in eval.txt.
 """
 import argparse
@@ -39,7 +43,7 @@ import highway_env
 import numpy as np
 from highway_env.road.road import Road
 
-from stack.paths import HORIZON, PathNet, features
+from stack.forecaster import HORIZON, PathNet, features
 
 gym.register_envs(highway_env)
 
@@ -235,7 +239,7 @@ def main():
     parser.add_argument("--episodes", type=int, default=200)
     parser.add_argument("--seed", type=int, default=2_000_000, help="First layout (the unseen-layout set by default).")
     parser.add_argument("--predict", choices=["paths", "constant-velocity"], default="paths")
-    parser.add_argument("--paths", type=Path, help="A stack/paths.py net folder, for --predict paths.")
+    parser.add_argument("--paths", type=Path, help="A stack/forecaster.py net folder, for --predict paths.")
     parser.add_argument("--min-prob", type=float, default=0.1, help="Paths less likely than this are ignored.")
     parser.add_argument("--depth", type=int, default=3, help="Decisions planned ahead.")
     parser.add_argument("--tail", type=int, default=2, help="Decisions each plan is checked past its end.")
