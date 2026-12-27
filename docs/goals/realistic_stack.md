@@ -191,6 +191,8 @@ On all 1,000 unseen layouts (depth 3, tail 2):
 | Learned, 3 per car (those at least 10% likely) | 0 to 30 | 1.9% | 1,121 m |
 | **Learned, plus a safe way to brake (`--keep-brake`)** | **0 to 30** | **0.6%** | **1,084 m** |
 | Learned, fail-safe, plus full lane change for paths drifting over 0.5 m (`--drift 0.5`) | 0 to 30 | 0.8% | 1,079 m |
+| Learned, fail-safe, 8 m gap along the road (`--margin-x 3`) | 0 to 30 | 0.6% | 1,071 m |
+| Learned, fail-safe, 9 m gap (`--margin-x 4`) | 0 to 30 | 0.7% | 1,053 m |
 | *Oracle (perfect prediction)* | *20 to 30* | *1.4%* | *1,155 m* |
 | *Oracle, plus a safe way to brake (fair ceiling)* | *0 to 30* | *0%* | *1,139 m* |
 
@@ -236,6 +238,13 @@ over 0.5 m sideways also got a copy finishing the lane change over 2 s. Result: 
 (8 crashes), 1,079 m**, against 0.6% and 1,084 m. It fixed 2,000,361 but added
 2,000,184, 2,000,438 and 2,000,636; 2,000,088 can't be fixed this way (the drift only
 shows in the forecast one second after we sped up, already too close). Off by default.
+
+**Bigger gap (2026-12-26), didn't help.** Layout 2,000,184 (with `--drift`) crashed
+after a lane change planned to pass the car ahead at exactly the 7 m minimum. Raising
+the gap to 8 m (`--margin-x 3`): 0.6%, 1,071 m; to 9 m: 0.7%, 1,053 m. Same crash rate
+or worse, less distance, and the crashed layouts mostly change rather than disappear
+(2,000,361 and 2,000,796 crash in all three). A stricter rule everywhere leaves fewer
+clear plans, so the Planner falls back on "stay clear longest" more often.
 
 ## The plan
 
