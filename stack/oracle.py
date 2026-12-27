@@ -21,6 +21,10 @@ Usage (every run needs --hypothesis and --change, as in train.py):
     python -m stack.oracle --seed 0 --episodes 200 ...  # the 200 fixed layouts
     python -m stack.oracle --guide runs/<run> --top-k 2 --depth 5 ...  # guided search, below
 
+With --keep-brake, a first move is only fully allowed if, after it, braking every
+decision for the rest of the plan and its check doesn't crash (the fail-safe rule of
+stack/planner.py); moves that fail it rank below every move that passes.
+
 Guided search (--guide): instead of trying every move at every step of a plan, a
 trained RL model ranks the moves by its Q-values from what it would see there, and
 only its top `--top-k` are explored. With 2 moves, a 5-decision plan tries 32
@@ -53,15 +57,18 @@ gym.register_envs(highway_env)
 
 IDLE, SLOWER = 1, 4
 CRASH = -10_000.0  # worse than any distance, so any plan that survives beats one that crashes
+NO_BRAKE = 5_000.0  # with --keep-brake: below every move with a safe way to brake, above any crash
 
 _env = None  # one simulator per worker process
 _guide, _top_k = None, None  # the RL model that ranks moves, with --guide
+_keep_brake = False
 
 
-def use_env_config(env_config: dict, guide: str | None = None, top_k: int = 2) -> None:
+def use_env_config(env_config: dict, guide: str | None = None, top_k: int = 2, keep_brake: bool = False) -> None:
     """Set each worker's env settings (workers start fresh, from config.py's), and load the guide."""
-    global _guide, _top_k
+    global _guide, _top_k, _keep_brake
     config.ENV_CONFIG = env_config
+    _keep_brake = keep_brake
     if guide:
         from stable_baselines3 import DQN
         path = Path(guide) / "best_model.zip"
@@ -118,13 +125,34 @@ def tail_value(sim, state: bytes, tail: int) -> float:
     return CRASH
 
 
-def plan(sim, state: bytes, depth: int, tail: int) -> tuple[float, int | None]:
-    """The best value reachable from `state` in `depth` decisions, and its first move."""
+def can_brake(sim, state: bytes, decisions: int) -> bool:
+    """From `state`, does braking every decision for `decisions` decisions avoid a crash?"""
+    load(sim, state)
+    for _ in range(decisions):
+        _metres, crashed, over = step(sim, SLOWER)
+        if crashed:
+            return False
+        if over:
+            break
+    return True
+
+
+def plan(sim, state: bytes, depth: int, tail: int, keep_brake: bool = False) -> tuple[float, int | None]:
+    """The best value reachable from `state` in `depth` decisions, and its first move.
+
+    With `keep_brake` (the first decision only), moves after which braking alone crashes rank below the rest.
+    """
     load(sim, state)
     best, best_action = None, None
     for action in candidate_moves(sim):
         load(sim, state)
         metres, crashed, over = step(sim, action)
+        penalty = 0.0
+        if keep_brake and not crashed and not over:
+            after = save(sim)
+            if not can_brake(sim, after, depth - 1 + tail):
+                penalty = NO_BRAKE
+            load(sim, after)
         if crashed:
             value = CRASH + metres
         elif over:
@@ -135,6 +163,7 @@ def plan(sim, state: bytes, depth: int, tail: int) -> tuple[float, int | None]:
             value = metres + tail_value(sim, save(sim), tail)
         else:
             value = metres
+        value -= penalty
         if best is None or value > best:
             best, best_action = value, action
     return best, best_action
@@ -150,7 +179,7 @@ def drive(args: tuple[int, int, int]) -> dict:
     distance, steps, crashed, actions = 0.0, 0, False, []
     while True:
         state = save(sim)
-        _value, action = plan(sim, state, depth, tail)
+        _value, action = plan(sim, state, depth, tail, _keep_brake)
         load(sim, state)
         metres, crashed, over = step(sim, action)
         distance += metres
@@ -170,6 +199,8 @@ def main():
     parser.add_argument("--tail", type=int, default=2, help="Decisions each plan is checked past its end.")
     parser.add_argument("--guide", type=Path, help="An RL run folder whose model ranks the moves (guided search); "
                                                    "without it every available move is tried.")
+    parser.add_argument("--keep-brake", action="store_true",
+                        help="Prefer first moves after which braking alone doesn't crash (the Planner's fail-safe).")
     parser.add_argument("--top-k", type=int, default=2, help="With --guide, how many of its top moves to explore at each step.")
     parser.add_argument("--workers", type=int, default=config.N_ENVS)
     parser.add_argument("--target-speeds", type=float, nargs="+",
@@ -183,7 +214,7 @@ def main():
     if args.target_speeds:
         config.ENV_CONFIG = {**config.ENV_CONFIG, "action": {"type": "DiscreteMetaAction", "target_speeds": args.target_speeds}}
         speeds = "_speeds" + "-".join(f"{s:g}" for s in args.target_speeds)
-    guided = f"_guide{args.top_k}" if args.guide else ""
+    guided = (f"_guide{args.top_k}" if args.guide else "") + ("_keepbrake" if args.keep_brake else "")
     out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "lookahead") / f"{datetime.now():%Y%m%d_%H%M%S}_perfect_depth{args.depth}_tail{args.tail}{guided}{speeds}_seed{args.seed}_n{args.episodes}"
     out.mkdir(parents=True)
     write_about(out, args.change, args.hypothesis, more="Running; the result is added when it ends.")
@@ -194,7 +225,7 @@ def main():
     results = []
     with Pool(args.workers, initializer=use_env_config,
               initargs=(config.ENV_CONFIG,
-                        str(args.guide) if args.guide else None, args.top_k)) as pool:
+                        str(args.guide) if args.guide else None, args.top_k, args.keep_brake)) as pool:
         for i, result in enumerate(pool.imap(drive, [(layout, args.depth, args.tail) for layout in layouts]), 1):
             results.append(result)
             if i % max(1, len(layouts) // 20) == 0 or i == len(layouts):
