@@ -56,7 +56,7 @@ import highway_env
 import numpy as np
 from highway_env.road.road import Road
 
-from stack.forecaster import HORIZON, LANE_WIDTH, PathNet, features
+from stack.forecaster import HORIZON, LANE_WIDTH, PathNet, features, snapshot
 
 gym.register_envs(highway_env)
 
@@ -120,14 +120,15 @@ def lane_changes(paths: np.ndarray, seconds: np.ndarray, lanes: int, drift: floa
     return np.stack(new), np.array(source)
 
 
-def predicted_paths(sim, predict: str, min_prob: float, details: bool = False, drift: float = 0.0):
+def predicted_paths(sim, predict: str, min_prob: float, details: bool = False, drift: float = 0.0,
+                    history: dict | None = None):
     """Every path to keep clear of: (paths x frames x 2) positions, one per frame over HORIZON seconds.
 
     With `details`, also each path's car (an index into the other cars), its probability,
     and whether it's that car's most likely path.
     """
     fpd = frames_per_decision()
-    vehicles, x = features(sim)
+    vehicles, x = features(sim, history)
     now = np.array([v.position for v in vehicles])
     vel = np.array([[v.speed * np.cos(v.heading), v.speed * np.sin(v.heading)] for v in vehicles])
     seconds = np.arange(1, HORIZON * fpd + 1) / fpd  # frame times
@@ -301,8 +302,10 @@ def drive(job: tuple) -> dict:
     sim = env.unwrapped
     started = time.time()
     distance, steps, crashed, actions = 0.0, 0, False, []
+    history = {}  # each car's speed and sideways position one decision ago, for a Forecaster that uses it
     while True:
-        paths = predicted_paths(sim, args.predict, args.min_prob, drift=getattr(args, "drift", 0.0))
+        paths = predicted_paths(sim, args.predict, args.min_prob, drift=getattr(args, "drift", 0.0), history=history)
+        history = snapshot(sim)
         ego = Ego(sim)
         _value, moves = plan(ego, paths, ego.save(), args.depth, 0, args)
         action = moves[0]

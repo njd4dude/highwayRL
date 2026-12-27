@@ -1,6 +1,6 @@
 # Goal: a driver built the way real autonomous vehicles are
 
-Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts, and **0.6% (6 crashes), 1,084 m** with a fail-safe rule (`--keep-brake`), **0.2% (2 crashes), 1,030 m** when it also prefers room (`--room 15`), safer than the old Oracle (1.4%). The fair Oracle (same speeds and fail-safe) scores 0% and 1,139 m: the remaining gap is forecast error.
+Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts, and **0.6% (6 crashes), 1,084 m** with a fail-safe rule (`--keep-brake`), **0.2% (2 crashes), 1,030 m** when it also prefers room (`--room 15`), **0.1% (1 crash), 1,031 m** with a Forecaster that also sees the last second, safer than the old Oracle (1.4%). The fair Oracle (same speeds and fail-safe) scores 0% and 1,139 m: the remaining gap is forecast error.
 
 **Names used here (2026-12-24):**
 
@@ -195,6 +195,9 @@ On all 1,000 unseen layouts (depth 3, tail 2):
 | Learned, fail-safe, 9 m gap (`--margin-x 4`) | 0 to 30 | 0.7% | 1,053 m |
 | **Learned, fail-safe, prefer room (`--room 15 --room-weight 1`)** | **0 to 30** | **0.2%** | **1,030 m** |
 | Learned, fail-safe, prefer room, stronger (`--room 15 --room-weight 3`) | 0 to 30 | 0.3% | 982 m |
+| **Learned with last-second history, fail-safe, prefer room** | **0 to 30** | **0.1%** | **1,031 m** |
+| Learned, 6 paths per car, with history, fail-safe, prefer room | 0 to 30 | 0.5% | 1,031 m |
+| Learned, 6 paths per car, no history, fail-safe, prefer room | 0 to 30 | 0.5% | 1,026 m |
 | *Oracle (perfect prediction)* | *20 to 30* | *1.4%* | *1,155 m* |
 | *Oracle, plus a safe way to brake (fair ceiling)* | *0 to 30* | *0%* | *1,139 m* |
 
@@ -256,6 +259,22 @@ proximity costs). Result: **0.2% (2 crashes: 2,000,442 at decision 4, 2,000,796 
 1,030 m, 25.8 m/s**, against 0.6% and 1,084 m. It costs 54 m a drive. Weight 3: 0.3%,
 982 m, too cautious. Both crashes left are in the first 4 decisions, where the
 Forecaster has seen the cars for the least time.
+
+**Forecaster with history (2026-12-27): 0.1%.** In both crashes left, the car ahead
+slowed behind traffic, moved into the lane we moved into, and braked hard (to -12 to
+-14 m/s²) within the last second; the acceleration it showed at each decision was
+calm (-1.5 to +0.6). New data (same 2,000 layouts and driver, 14 min) adds each car's
+change in speed and sideways position over the last second (`features(sim, history)`,
+`collect` now records it; `train --history`, `train --modes`). Three Forecasters,
+each driving with `--keep-brake --room 15`:
+
+- history, 3 paths (`20261226_234346_net_2x256_modes3_history_epochs15`): **0.1% (1
+  crash, 2,000,442 at decision 4), 1,031 m**. Best-of-3 error 0.18 m (was 0.19 m).
+- history, 6 paths: 0.5%, 1,031 m. 6 paths, no history: 0.5%, 1,026 m. With the
+  probability spread over 6 paths, more fall under the 10% cut and are ignored.
+
+One crash fewer is within luck on 1,000 layouts; 2,000,442 is left (the sudden brake
+no history shows).
 
 ## The plan
 

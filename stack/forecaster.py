@@ -3,7 +3,8 @@
 This is the kind of prediction real driving stacks use. Once per decision, from what a
 sensor could see around each car (28 features: its speed,
 lateral motion, and the gap and speed difference to the nearest car ahead and behind in
-its own and neighbouring lanes), a network gives MODES possible paths: its position at
+its own and neighbouring lanes; with history, also how its speed and sideways position
+changed over the last second), a network gives MODES possible paths: its position at
 each of the next HORIZON seconds, and how likely each path is. Paths are predicted all
 at once, not step by step, so errors don't feed back into later steps, but the cars
 don't react to what our car plans next (stack/planner.py plans against them with a
@@ -65,8 +66,18 @@ def state_arrays(vehicles) -> dict:
     )
 
 
-def features(sim) -> tuple[list, np.ndarray]:
-    """The other cars and one feature row each (our car is among their neighbours)."""
+def snapshot(sim) -> dict:
+    """Each car's speed and sideways position now, for the next decision's history."""
+    return {id(v): (v.speed, v.position[1]) for v in sim.road.vehicles}
+
+
+def features(sim, history: dict | None = None) -> tuple[list, np.ndarray]:
+    """The other cars and one feature row each (our car is among their neighbours).
+
+    With `history` (a snapshot from one decision ago, empty at the start), each row ends with
+    HISTORY_FEATURES more: the change in speed and in sideways position since then, and
+    whether the car was seen then.
+    """
     vehicles = sim.road.vehicles
     s = state_arrays(vehicles)
     lanes = lane_count(sim)
@@ -93,6 +104,13 @@ def features(sim) -> tuple[list, np.ndarray]:
                     row += [gap / GAP, dv[i, j] / 10, 1.0]
                 else:
                     row += [1.0, 0.0, 0.0]
+        if history is not None:
+            v = vehicles[i]
+            if id(v) in history:
+                speed, y = history[id(v)]
+                row += [(v.speed - speed) / 10, (v.position[1] - y) / LANE_WIDTH, 1.0]
+            else:
+                row += [0.0, 0.0, 0.0]
         rows.append(row)
     return [vehicles[i] for i in others], np.array(rows, dtype=np.float32)
 
@@ -102,8 +120,9 @@ def ego_model():
     return DQN.load(EGO_RUN / "best_model.zip", device="cpu")
 
 
+HISTORY_FEATURES = 3
 HORIZON = 6  # seconds of path predicted
-MODES = 3
+MODES = 3  # paths per car, unless train is given --modes
 SCALE = 5.0  # metres: targets are divided by this for training
 FOLDER = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "paths")
 
@@ -119,8 +138,10 @@ def drive(layout: int, env, model, rng) -> dict:
     others = [i for i, v in enumerate(sim.road.vehicles) if v is not sim.vehicle]
     ego = sim.road.vehicles.index(sim.vehicle)
     xs, vels, positions = [], [], [np.array([v.position.copy() for v in sim.road.vehicles])]
+    history = {}
     while True:
-        _vehicles, x = features(sim)
+        _vehicles, x = features(sim, history)
+        history = snapshot(sim)
         xs.append(x)
         vels.append(velocities([sim.road.vehicles[i] for i in others]))
         action = int(rng.integers(5)) if rng.random() < 0.1 else int(model.predict(obs, deterministic=True)[0])
@@ -154,7 +175,7 @@ def constant_velocity(vel: np.ndarray) -> np.ndarray:
 
 
 def collect(args) -> None:
-    out = FOLDER / f"{datetime.now():%Y%m%d_%H%M%S}_data_n{args.episodes}"
+    out = FOLDER / f"{datetime.now():%Y%m%d_%H%M%S}_data_history_n{args.episodes}"
     out.mkdir(parents=True)
     write_about(out, args.change, args.hypothesis, more="Running; the result is added when it ends.")
     model, rng = ego_model(), np.random.default_rng(0)
@@ -167,7 +188,8 @@ def collect(args) -> None:
         if n % max(1, args.episodes // 10) == 0:
             print(f"  {n}/{args.episodes} episodes, {sum(len(x) for x in xs):,} samples ({time.time() - started:.0f}s)", flush=True)
     x, y, v = np.concatenate(xs), np.concatenate(ys), np.concatenate(vs)
-    np.savez_compressed(out / "data.npz", x=x.astype(np.float32), y=y.astype(np.float32), vel=v.astype(np.float32))
+    np.savez_compressed(out / "data.npz", x=x.astype(np.float32), y=y.astype(np.float32), vel=v.astype(np.float32),
+                        history=np.array(True))
     cv = np.linalg.norm(constant_velocity(v) - y, axis=2)
     result = (f"{len(x):,} samples from {args.episodes} layouts, each with {HORIZON} s of path; constant velocity "
               f"ADE {cv.mean():.2f} m, FDE {cv[:, -1].mean():.2f} m on them")
@@ -180,6 +202,9 @@ class PathNet:
 
     def __init__(self, weights: dict):
         self.w = weights
+        self.inputs = len(weights["mean"])
+        last = sorted(k for k in weights if k.startswith("b"))[-1]
+        self.modes = len(weights[last]) // (HORIZON * 2 + 1)
 
     @classmethod
     def load(cls, path: Path) -> "PathNet":
@@ -187,14 +212,15 @@ class PathNet:
 
     def __call__(self, x: np.ndarray, vel: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Offsets (cars x MODES x HORIZON x 2) from each car's position now, and probabilities (cars x MODES)."""
-        h = (x - self.w["mean"]) / self.w["std"]
+        h = (x[:, :self.inputs] - self.w["mean"]) / self.w["std"]  # a net without history ignores those columns
         layers = sorted(k for k in self.w if k.startswith("W"))
         for k in layers[:-1]:
             h = np.maximum(h @ self.w[k] + self.w["b" + k[1:]], 0)
         out = h @ self.w[layers[-1]] + self.w["b" + layers[-1][1:]]
-        paths = out[:, :MODES * HORIZON * 2].reshape(-1, MODES, HORIZON, 2) * SCALE
+        m = self.modes
+        paths = out[:, :m * HORIZON * 2].reshape(-1, m, HORIZON, 2) * SCALE
         paths = paths + constant_velocity(vel)[:, None]
-        logits = out[:, MODES * HORIZON * 2:]
+        logits = out[:, m * HORIZON * 2:]
         p = np.exp(logits - logits.max(1, keepdims=True))
         return paths, p / p.sum(1, keepdims=True)
 
@@ -203,6 +229,12 @@ def train(args) -> None:
     import torch as th
     data = np.load(args.data / "data.npz")
     x, y, vel = data["x"], data["y"], data["vel"]
+    has_history = "history" in data
+    if args.history and not has_history:
+        raise SystemExit("--history needs data collected with history")
+    if has_history and not args.history:
+        x = x[:, :-HISTORY_FEATURES]
+    MODES = args.modes
     residual = (y - constant_velocity(vel)) / SCALE  # what to learn: how the path differs from keeping on
     rng = np.random.default_rng(0)
     order = rng.permutation(len(x))
@@ -237,7 +269,8 @@ def train(args) -> None:
         print(f"  epoch {epoch}: held-out best-path error {path_loss.item() * SCALE:.3f} m, mode loss {mode_loss.item():.3f} "
               f"({time.time() - started:.0f}s)", flush=True)
 
-    out_dir = FOLDER / f"{datetime.now():%Y%m%d_%H%M%S}_net_{args.layers}x{args.hidden}_modes{MODES}_epochs{args.epochs}"
+    out_dir = FOLDER / (f"{datetime.now():%Y%m%d_%H%M%S}_net_{args.layers}x{args.hidden}_modes{MODES}"
+                        f"{'_history' if args.history else ''}_epochs{args.epochs}")
     out_dir.mkdir(parents=True)
     weights = dict(mean=mean, std=std)
     for k, m in enumerate(m for m in net if isinstance(m, th.nn.Linear)):
@@ -255,7 +288,8 @@ def train(args) -> None:
               f"{np.linalg.norm(constant_velocity(vel[val]) - y[val], axis=2).mean():.2f} m ({HORIZON} s)")
     print(result, "->", out_dir)
     (out_dir / "train.json").write_text(json.dumps(dict(data=str(args.data), epochs=args.epochs, hidden=args.hidden,
-                                                        layers=args.layers, modes=MODES, horizon=HORIZON, result=result), indent=1))
+                                                        layers=args.layers, modes=MODES, history=args.history,
+                                                        horizon=HORIZON, result=result), indent=1))
     write_about(out_dir, args.change, args.hypothesis, result=result)
 
 
@@ -290,7 +324,7 @@ def score(args) -> None:
         best = err[:, :, :h].mean(2).argmin(1)
         likely = p.argmax(1)
         for name, mask in (("all", np.ones(len(err), bool)), ("braked or changed lane", moved)):
-            lines.append(f"{h} s, {name}: best of {MODES} ADE {err[n, best, :h][mask].mean():.2f} / FDE {err[n, best, h - 1][mask].mean():.2f} m; "
+            lines.append(f"{h} s, {name}: best of {net.modes} ADE {err[n, best, :h][mask].mean():.2f} / FDE {err[n, best, h - 1][mask].mean():.2f} m; "
                          f"most likely ADE {err[n, likely, :h][mask].mean():.2f} / FDE {err[n, likely, h - 1][mask].mean():.2f} m; "
                          f"constant velocity ADE {cv[:, :h][mask].mean():.2f} / FDE {cv[:, h - 1][mask].mean():.2f} m")
     print("\n".join(lines))
@@ -308,6 +342,8 @@ def main():
     p.add_argument("--epochs", type=int, default=15)
     p.add_argument("--hidden", type=int, default=256)
     p.add_argument("--layers", type=int, default=2)
+    p.add_argument("--modes", type=int, default=MODES, help="Paths per car.")
+    p.add_argument("--history", action="store_true", help="Also use the last second's change (data must have it).")
     p.set_defaults(func=train)
     p = sub.add_parser("score")
     p.add_argument("model", type=Path)
