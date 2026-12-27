@@ -1,6 +1,6 @@
 # Goal: a driver built the way real autonomous vehicles are
 
-Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts, and **0.6% (6 crashes), 1,084 m** with a fail-safe rule (`--keep-brake`), safer than the Oracle (1.4%).
+Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts, and **0.6% (6 crashes), 1,084 m** with a fail-safe rule (`--keep-brake`), safer than the old Oracle (1.4%). The fair Oracle (same speeds and fail-safe) scores 0% and 1,139 m: the remaining gap is forecast error.
 
 **Names used here (2026-12-24):**
 
@@ -190,7 +190,8 @@ On all 1,000 unseen layouts (depth 3, tail 2):
 | Constant velocity | 0 to 30 | 7.4% | 1,069 m |
 | Learned, 3 per car (those at least 10% likely) | 0 to 30 | 1.9% | 1,121 m |
 | **Learned, plus a safe way to brake (`--keep-brake`)** | **0 to 30** | **0.6%** | **1,084 m** |
-| *Simulator-based planner, perfect prediction* | *20 to 30* | *1.4%* | *1,155 m* |
+| *Oracle (perfect prediction)* | *20 to 30* | *1.4%* | *1,155 m* |
+| *Oracle, plus a safe way to brake (fair ceiling)* | *0 to 30* | *0%* | *1,139 m* |
 
 With 20 to 30 m/s, a car ahead slower than 20 m/s blocked every plan; constant
 velocity also missed cars already braking (traced on layouts 2,000,013 and
@@ -221,6 +222,13 @@ is one form). Result: **0.6% (6 crashes), 1,084 m, 27.2 m/s**, against 1.9% and
 1,121 m. 15 of the 19 crashes are gone; the 4 left (2,000,088, 2,000,361, 2,000,582,
 2,000,796) are all from the missed-lane-change group, and 2 are new (2,000,229 at
 decision 27, 2,000,442 at 4). It costs 37 m a drive, from braking earlier.
+
+**Fair Oracle (2026-12-26).** The Oracle with the same speeds (0 to 30) and the
+same fail-safe: **0% (0 crashes), 1,139 m, 28.5 m/s** on all 1,000 layouts (2.9 h on
+12 workers). So with the future known, this search and fail-safe never crash; our
+Planner's 6 crashes and 55 m shortfall come from forecast errors and the safety
+buffer they force. The Oracle's earlier 1.4% came from its 20 to 30 m/s speed limit
+and waiting until the last moment.
 
 ## The plan
 
