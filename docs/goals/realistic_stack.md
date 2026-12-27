@@ -300,6 +300,14 @@ as accurate as the three-path net's most likely path (0.33 m against 0.35 m aver
 error over 6 s); what helps is planning against the less likely paths too. 9 of the
 10 crashes come by decision 7.
 
+**Six paths, keeping every one (2026-12-27): 0.1%, but 906 m.** The 6-path Forecaster
+(no history) with `--min-prob 0`: **0.1% (1 crash, 2,000,442), 906 m, 22.7 m/s**, one
+seed. Keeping the small paths fixed what the 10% cut broke, but with 6 paths per car to
+keep clear of, the Planner drives 124 m a drive shorter than with 3 (about 1,030 m).
+
+Speed, measured in one process on 30 layouts: the DQN driver takes 18 ms a decision
+(mostly the simulator step), the Planner with the Forecaster 70 ms, 4 times as long.
+
 ## The plan
 
 Each step keeps the old version available as an option, so results compare.
