@@ -292,6 +292,14 @@ net. Six paths per car (0.5%) failed for a measurable reason: on held-out exampl
 four of the six paths each win 3 to 7% of the time and carry 2 to 6% probability, and
 they hold most lane changes, so the 10% cut drops them.
 
+**One path per car (2026-12-27): 1.0%.** A Forecaster trained the same way with one
+path (`train --modes 1`, `20261227_135633_net_2x256_modes1_epochs15`), driving with
+`--keep-brake --room 15`: **1.0% (10 crashes), 1,030 m**, against 0.1 to 0.5% for
+three paths. Outside that seed range, so the extra paths are worth it. Its one path is
+as accurate as the three-path net's most likely path (0.33 m against 0.35 m average
+error over 6 s); what helps is planning against the less likely paths too. 9 of the
+10 crashes come by decision 7.
+
 ## The plan
 
 Each step keeps the old version available as an option, so results compare.

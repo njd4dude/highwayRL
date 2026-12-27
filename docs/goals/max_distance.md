@@ -30,6 +30,7 @@ scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
 | Fail-safe Planner, prefer room (`--room 15 --room-weight 1`) | — | 0.2% (2 crashes), 1,030 m, 25.8 m/s |
 | Fail-safe Planner, prefer room, weight 3 | — | 0.3% (3 crashes), 982 m, 24.6 m/s |
 | Fail-safe Planner, prefer room, Forecaster with last-second history | — | 0.1%, 0.5%, 0.4% over 3 training seeds (mean 0.33%), about 1,030 m |
+| The same, Forecaster with 1 path per car | — | 1.0% (10 crashes), 1,030 m, 26.0 m/s |
 | The same, Forecaster without history, 3 seeds | — | 0.2%, 0.4%, 0.3% (mean 0.30%), about 1,030 m |
 | Planner with perfect prediction, speeds 0 to 30, `--keep-brake` (fair Oracle) | 0% | 0% (0 crashes), 1,139 m, 28.5 m/s |
 | Top RL model: DQN at 2 decisions a second, speeds 10 to 30, after three practice rounds on its own crashes (1.28M, `best_model.zip`) | 4%, 1,129 m, 29.2 m/s | 5%, 1,126 m, 29.2 m/s |
