@@ -27,6 +27,10 @@ on exact simulator copies, the ceiling to aim for.)
    copy that finishes the lane change (over 2 s from where its drift starts), since a
    car that starts to drift may go all the way: the Forecaster often guesses a half
    lane change for a car that then changes fully.
+   With --room R, among sequences that stay clear, room counts too: each second spent with
+   less than R metres bumper to bumper to a path in our lane costs --room-weight metres
+   of distance for every metre short, so a plan that squeezes in at the minimum loses
+   to one with space to spare unless it goes clearly farther.
    If every sequence fails, the one that stays clear longest is chosen (usually
    braking or moving away), not the one that goes farthest.
 
@@ -203,13 +207,25 @@ def blocked(pos: np.ndarray, paths: np.ndarray, frame: int, mx: float, my: float
 
 
 def run(ego: Ego, paths: np.ndarray, move: int, start_frame: int, args) -> tuple[float, int | None]:
-    """Drive one decision from the ego's current state: metres covered, and the frame it came too close (None if it didn't)."""
+    """Drive one decision from the ego's current state: metres covered (less the --room cost), and the frame it came too close (None if it didn't)."""
     fpd = frames_per_decision()
     x0 = ego.car.position[0]
+    room, cost = getattr(args, "room", 0.0), 0.0
     for k, pos in enumerate(ego.drive(move, fpd)):
         if blocked(pos, paths, start_frame + k, args.margin_x, args.margin_y):
-            return ego.car.position[0] - x0, start_frame + k
-    return ego.car.position[0] - x0, None
+            return ego.car.position[0] - x0 - cost, start_frame + k
+        if room and start_frame + k < paths.shape[1]:
+            cost += args.room_weight * tight(pos, paths, start_frame + k, room, args.margin_y) / fpd
+    return ego.car.position[0] - x0 - cost, None
+
+
+def tight(pos: np.ndarray, paths: np.ndarray, frame: int, room: float, my: float) -> float:
+    """Metres short of `room` between our car and the nearest path in our lane, bumper to bumper (0 if none is that close)."""
+    d = np.abs(paths[:, frame] - pos)
+    same_lane = d[:, 1] < WIDTH + my
+    if not same_lane.any():
+        return 0.0
+    return max(0.0, room - (d[same_lane, 0].min() - LENGTH))
 
 
 def failed(frame: int, metres: float) -> float:
@@ -314,6 +330,10 @@ def main():
     parser.add_argument("--margin-y", type=float, default=0.5, help="Metres kept clear across the road, beyond touching.")
     parser.add_argument("--drift", type=float, default=0.0,
                         help="Metres: a path drifting this far sideways also gets a copy that finishes the lane change (0: off).")
+    parser.add_argument("--room", type=float, default=0.0,
+                        help="Metres bumper to bumper the planner would like to keep to any path in our lane: each second "
+                             "closer costs --room-weight metres of distance for every metre short (0: off).")
+    parser.add_argument("--room-weight", type=float, default=1.0)
     parser.add_argument("--keep-brake", action="store_true",
                         help="Prefer first moves after which braking alone still stays clear (a fail-safe).")
     parser.add_argument("--target-speeds", type=float, nargs="+",
@@ -331,7 +351,7 @@ def main():
         config.ENV_CONFIG = {**config.ENV_CONFIG, "action": {"type": "DiscreteMetaAction", "target_speeds": args.target_speeds}}
         speeds = "_speeds" + "-".join(f"{s:g}" for s in args.target_speeds)
     out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "path_planner") / (
-        f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_mx{args.margin_x:g}{'_keepbrake' if args.keep_brake else ''}{f'_drift{args.drift:g}' if args.drift else ''}"
+        f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_mx{args.margin_x:g}{'_keepbrake' if args.keep_brake else ''}{f'_drift{args.drift:g}' if args.drift else ''}{f'_room{args.room:g}w{args.room_weight:g}' if args.room else ''}"
         f"_my{args.margin_y:g}{f'_p{args.min_prob:g}' if args.paths else ''}{speeds}_seed{args.seed}_n{args.episodes}")
     out.mkdir(parents=True)
     write_about(out, args.change, args.hypothesis, more="Running; the result is added when it ends.")

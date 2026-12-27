@@ -1,6 +1,6 @@
 # Goal: a driver built the way real autonomous vehicles are
 
-Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts, and **0.6% (6 crashes), 1,084 m** with a fail-safe rule (`--keep-brake`), safer than the old Oracle (1.4%). The fair Oracle (same speeds and fail-safe) scores 0% and 1,139 m: the remaining gap is forecast error.
+Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts, and **0.6% (6 crashes), 1,084 m** with a fail-safe rule (`--keep-brake`), **0.2% (2 crashes), 1,030 m** when it also prefers room (`--room 15`), safer than the old Oracle (1.4%). The fair Oracle (same speeds and fail-safe) scores 0% and 1,139 m: the remaining gap is forecast error.
 
 **Names used here (2026-12-24):**
 
@@ -193,6 +193,8 @@ On all 1,000 unseen layouts (depth 3, tail 2):
 | Learned, fail-safe, plus full lane change for paths drifting over 0.5 m (`--drift 0.5`) | 0 to 30 | 0.8% | 1,079 m |
 | Learned, fail-safe, 8 m gap along the road (`--margin-x 3`) | 0 to 30 | 0.6% | 1,071 m |
 | Learned, fail-safe, 9 m gap (`--margin-x 4`) | 0 to 30 | 0.7% | 1,053 m |
+| **Learned, fail-safe, prefer room (`--room 15 --room-weight 1`)** | **0 to 30** | **0.2%** | **1,030 m** |
+| Learned, fail-safe, prefer room, stronger (`--room 15 --room-weight 3`) | 0 to 30 | 0.3% | 982 m |
 | *Oracle (perfect prediction)* | *20 to 30* | *1.4%* | *1,155 m* |
 | *Oracle, plus a safe way to brake (fair ceiling)* | *0 to 30* | *0%* | *1,139 m* |
 
@@ -245,6 +247,15 @@ the gap to 8 m (`--margin-x 3`): 0.6%, 1,071 m; to 9 m: 0.7%, 1,053 m. Same cras
 or worse, less distance, and the crashed layouts mostly change rather than disappear
 (2,000,361 and 2,000,796 crash in all three). A stricter rule everywhere leaves fewer
 clear plans, so the Planner falls back on "stay clear longest" more often.
+
+**Prefer room (`--room`, 2026-12-26): 0.2%.** Keep 7 m as the hard limit, but among
+clear plans, each second with less than 15 m bumper to bumper to a path in our lane
+costs a metre of distance per metre short (`--room-weight 1`), so a plan that squeezes
+in at the minimum loses unless it goes clearly farther (real planners add such
+proximity costs). Result: **0.2% (2 crashes: 2,000,442 at decision 4, 2,000,796 at 3),
+1,030 m, 25.8 m/s**, against 0.6% and 1,084 m. It costs 54 m a drive. Weight 3: 0.3%,
+982 m, too cautious. Both crashes left are in the first 4 decisions, where the
+Forecaster has seen the cars for the least time.
 
 ## The plan
 

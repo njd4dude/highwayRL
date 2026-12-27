@@ -27,6 +27,8 @@ scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
 | The same plus full lane change for drifting paths (`--drift 0.5`) | — | 0.8% (8 crashes), 1,079 m, 27.1 m/s |
 | Fail-safe Planner, 8 m gap (`--margin-x 3`) | — | 0.6% (6 crashes), 1,071 m, 26.9 m/s |
 | Fail-safe Planner, 9 m gap (`--margin-x 4`) | — | 0.7% (7 crashes), 1,053 m, 26.5 m/s |
+| Fail-safe Planner, prefer room (`--room 15 --room-weight 1`) | — | 0.2% (2 crashes), 1,030 m, 25.8 m/s |
+| Fail-safe Planner, prefer room, weight 3 | — | 0.3% (3 crashes), 982 m, 24.6 m/s |
 | Planner with perfect prediction, speeds 0 to 30, `--keep-brake` (fair Oracle) | 0% | 0% (0 crashes), 1,139 m, 28.5 m/s |
 | Top RL model: DQN at 2 decisions a second, speeds 10 to 30, after three practice rounds on its own crashes (1.28M, `best_model.zip`) | 4%, 1,129 m, 29.2 m/s | 5%, 1,126 m, 29.2 m/s |
 | RL at 2 decisions a second after one round of pre-crash starts (960k, `best_model.zip`) | 9%, 1,113 m, 29.3 m/s | 11%, 1,103 m, 29.3 m/s |
