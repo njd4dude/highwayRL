@@ -24,6 +24,7 @@ scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
 | Planner with perfect prediction, guided search (RL model's top 2 moves), depth 5 | 0% (0 crashes), 1,171 m, 29.3 m/s | not run |
 | Realistic planner: learned paths, geometry check, speeds 0 to 30 (`stack/planner.py`) | — | 1.9% (19 crashes), 1,121 m, 28.4 m/s |
 | The same plus a safe way to brake (`--keep-brake`) | — | 0.6% (6 crashes), 1,084 m, 27.2 m/s |
+| The same plus full lane change for drifting paths (`--drift 0.5`) | — | 0.8% (8 crashes), 1,079 m, 27.1 m/s |
 | Planner with perfect prediction, speeds 0 to 30, `--keep-brake` (fair Oracle) | 0% | 0% (0 crashes), 1,139 m, 28.5 m/s |
 | Top RL model: DQN at 2 decisions a second, speeds 10 to 30, after three practice rounds on its own crashes (1.28M, `best_model.zip`) | 4%, 1,129 m, 29.2 m/s | 5%, 1,126 m, 29.2 m/s |
 | RL at 2 decisions a second after one round of pre-crash starts (960k, `best_model.zip`) | 9%, 1,113 m, 29.3 m/s | 11%, 1,103 m, 29.3 m/s |

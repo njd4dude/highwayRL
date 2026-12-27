@@ -190,6 +190,7 @@ On all 1,000 unseen layouts (depth 3, tail 2):
 | Constant velocity | 0 to 30 | 7.4% | 1,069 m |
 | Learned, 3 per car (those at least 10% likely) | 0 to 30 | 1.9% | 1,121 m |
 | **Learned, plus a safe way to brake (`--keep-brake`)** | **0 to 30** | **0.6%** | **1,084 m** |
+| Learned, fail-safe, plus full lane change for paths drifting over 0.5 m (`--drift 0.5`) | 0 to 30 | 0.8% | 1,079 m |
 | *Oracle (perfect prediction)* | *20 to 30* | *1.4%* | *1,155 m* |
 | *Oracle, plus a safe way to brake (fair ceiling)* | *0 to 30* | *0%* | *1,139 m* |
 
@@ -229,6 +230,12 @@ same fail-safe: **0% (0 crashes), 1,139 m, 28.5 m/s** on all 1,000 layouts (2.9 
 Planner's 6 crashes and 55 m shortfall come from forecast errors and the safety
 buffer they force. The Oracle's earlier 1.4% came from its 20 to 30 m/s speed limit
 and waiting until the last moment.
+
+**Drift rule (`--drift 0.5`, 2026-12-26), didn't help.** Any forecast path drifting
+over 0.5 m sideways also got a copy finishing the lane change over 2 s. Result: **0.8%
+(8 crashes), 1,079 m**, against 0.6% and 1,084 m. It fixed 2,000,361 but added
+2,000,184, 2,000,438 and 2,000,636; 2,000,088 can't be fixed this way (the drift only
+shows in the forecast one second after we sped up, already too close). Off by default.
 
 ## The plan
 

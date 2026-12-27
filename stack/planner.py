@@ -23,6 +23,10 @@ on exact simulator copies, the ceiling to aim for.)
    behind us: a fail-safe, so the planner can't count on a lane change it hasn't
    started (being hit from behind while braking is the follower's to avoid). Moves
    that fail this rank below every move that passes, above any that comes too close.
+   With --drift D, a forecast path that drifts more than D metres sideways also gets a
+   copy that finishes the lane change (over 2 s from where its drift starts), since a
+   car that starts to drift may go all the way: the Forecaster often guesses a half
+   lane change for a car that then changes fully.
    If every sequence fails, the one that stays clear longest is chosen (usually
    braking or moving away), not the one that goes farthest.
 
@@ -48,7 +52,7 @@ import highway_env
 import numpy as np
 from highway_env.road.road import Road
 
-from stack.forecaster import HORIZON, PathNet, features
+from stack.forecaster import HORIZON, LANE_WIDTH, PathNet, features
 
 gym.register_envs(highway_env)
 
@@ -58,6 +62,8 @@ CRASH = -1_000_000.0  # any plan that stays clear beats any that doesn't
 LATER = 1_000.0  # among plans that don't stay clear, each frame longer clear is worth more than any distance
 NO_BRAKE = 100_000.0  # with --keep-brake: a clear plan with no safe way to brake ranks below every one with it
 LENGTH, WIDTH = 5.0, 2.0
+DRIFT_START = 0.25  # metres sideways: where a drifting path's lane change is taken to begin
+CHANGE_SECONDS = 2.0  # how long that lane change takes
 
 _env = None
 _net = None
@@ -81,7 +87,36 @@ def frames_per_decision() -> int:
     return config.ENV_CONFIG.get("simulation_frequency", 5) // config.decisions_per_second()
 
 
-def predicted_paths(sim, predict: str, min_prob: float, details: bool = False):
+def lane_changes(paths: np.ndarray, seconds: np.ndarray, lanes: int, drift: float) -> tuple[np.ndarray, np.ndarray]:
+    """For each path drifting more than `drift` metres sideways, the same path finishing the lane change.
+
+    The full change starts where the path first drifts DRIFT_START metres that way and reaches the next
+    lane's centre CHANGE_SECONDS later. Returns the new paths and the index of the path each came from.
+    """
+    new, source = [], []
+    top = LANE_WIDTH * (lanes - 1)
+    for i, path in enumerate(paths):
+        y = path[:, 1]
+        y0 = y[0]
+        for sign in (-1, 1):
+            side = sign * (y - y0)
+            if side.max() <= drift:
+                continue
+            target = (np.ceil((y0 + drift) / LANE_WIDTH) if sign > 0 else np.floor((y0 - drift) / LANE_WIDTH)) * LANE_WIDTH
+            if not 0 <= target <= top or np.abs(y - target).min() < drift:
+                continue  # no lane there, or the path already makes the change
+            start = int(np.argmax(side > DRIFT_START))
+            t0, ys = seconds[start], y[start]
+            changed = path.copy()
+            changed[start:, 1] = ys + (target - ys) * np.clip((seconds[start:] - t0) / CHANGE_SECONDS, 0, 1)
+            new.append(changed)
+            source.append(i)
+    if not new:
+        return np.zeros((0, *paths.shape[1:])), np.zeros(0, int)
+    return np.stack(new), np.array(source)
+
+
+def predicted_paths(sim, predict: str, min_prob: float, details: bool = False, drift: float = 0.0):
     """Every path to keep clear of: (paths x frames x 2) positions, one per frame over HORIZON seconds.
 
     With `details`, also each path's car (an index into the other cars), its probability,
@@ -105,8 +140,14 @@ def predicted_paths(sim, predict: str, min_prob: float, details: bool = False):
     lerp = np.stack([np.stack([np.interp(seconds, t_knots, knots[..., d][c, m]) for d in range(2)], -1)
                      for c, m in zip(cars, modes)])
     paths = now[cars][:, None, :] + lerp
+    probs, likely = p[cars, modes], modes == p.argmax(1)[cars]
+    if drift > 0:  # a car drifting toward a lane might go all the way: keep clear of that too
+        extra, source = lane_changes(paths, seconds, sim.config["lanes_count"], drift)
+        paths = np.concatenate([paths, extra])
+        cars, probs = np.concatenate([cars, cars[source]]), np.concatenate([probs, probs[source]])
+        likely = np.concatenate([likely, np.zeros(len(source), bool)])
     if details:
-        return paths, cars, p[cars, modes], modes == p.argmax(1)[cars]
+        return paths, cars, probs, likely
     return paths
 
 
@@ -245,7 +286,7 @@ def drive(job: tuple) -> dict:
     started = time.time()
     distance, steps, crashed, actions = 0.0, 0, False, []
     while True:
-        paths = predicted_paths(sim, args.predict, args.min_prob)
+        paths = predicted_paths(sim, args.predict, args.min_prob, drift=getattr(args, "drift", 0.0))
         ego = Ego(sim)
         _value, moves = plan(ego, paths, ego.save(), args.depth, 0, args)
         action = moves[0]
@@ -271,6 +312,8 @@ def main():
     parser.add_argument("--tail", type=int, default=2, help="Decisions each plan is checked past its end.")
     parser.add_argument("--margin-x", type=float, default=2.0, help="Metres kept clear along the road, beyond touching.")
     parser.add_argument("--margin-y", type=float, default=0.5, help="Metres kept clear across the road, beyond touching.")
+    parser.add_argument("--drift", type=float, default=0.0,
+                        help="Metres: a path drifting this far sideways also gets a copy that finishes the lane change (0: off).")
     parser.add_argument("--keep-brake", action="store_true",
                         help="Prefer first moves after which braking alone still stays clear (a fail-safe).")
     parser.add_argument("--target-speeds", type=float, nargs="+",
@@ -288,7 +331,7 @@ def main():
         config.ENV_CONFIG = {**config.ENV_CONFIG, "action": {"type": "DiscreteMetaAction", "target_speeds": args.target_speeds}}
         speeds = "_speeds" + "-".join(f"{s:g}" for s in args.target_speeds)
     out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "path_planner") / (
-        f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_mx{args.margin_x:g}{'_keepbrake' if args.keep_brake else ''}"
+        f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_mx{args.margin_x:g}{'_keepbrake' if args.keep_brake else ''}{f'_drift{args.drift:g}' if args.drift else ''}"
         f"_my{args.margin_y:g}{f'_p{args.min_prob:g}' if args.paths else ''}{speeds}_seed{args.seed}_n{args.episodes}")
     out.mkdir(parents=True)
     write_about(out, args.change, args.hypothesis, more="Running; the result is added when it ends.")

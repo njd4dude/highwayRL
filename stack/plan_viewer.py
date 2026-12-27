@@ -184,7 +184,7 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
     start = max(0, episode["steps"] - last)
     distance, crashed = 0.0, False
     for step, recorded in enumerate(episode["actions"]):
-        paths, cars, probs, likely = pp.predicted_paths(sim, args.predict, args.min_prob, details=True)
+        paths, cars, probs, likely = pp.predicted_paths(sim, args.predict, args.min_prob, details=True, drift=getattr(args, "drift", 0.0))
         ego = pp.Ego(sim)
         value, moves = pp.plan(ego, paths, ego.save(), args.depth, 0, args)
         assert moves[0] == recorded, f"layout {layout} decision {step + 1}: planned {moves[0]}, recorded {recorded}"
