@@ -322,11 +322,6 @@ the 10% cut barely matters (2 crashes and 1,030 m with it, for seed 0). The cost
 distance: each car's 6 paths together block more of the road, so the Planner passes
 less (23 m/s against 25.6). The one crash left is 2,000,442.
 
-`stack/plan_viewer.py --timing` shows why the Planner held back: paths that block a
-plan going farther than the chosen one are red, the rest grey, the farthest plan ruled
-out is dotted, and a time graph (time across, distance along the road up) shows the
-plan with its 7 m band and every path in a lane either plan uses.
-
 ## The plan
 
 Each step keeps the old version available as an option, so results compare.
