@@ -1,6 +1,6 @@
 # Goal: a driver built the way real autonomous vehicles are
 
-Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts, and **0.6% (6 crashes), 1,084 m** with a fail-safe rule (`--keep-brake`), **0.2% (2 crashes), 1,030 m** when it also prefers room (`--room 15`), about 0.3% (0.1 to 0.5% across Forecaster training seeds; history adds nothing), safer than the old Oracle (1.4%). The fair Oracle (same speeds and fail-safe) scores 0% and 1,139 m: the remaining gap is forecast error.
+Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts, and **0.6% (6 crashes), 1,084 m** with a fail-safe rule (`--keep-brake`), **0.2% (2 crashes), 1,030 m** when it also prefers room (`--room 15`), about 0.3% (0.1 to 0.5% across Forecaster training seeds; history adds nothing), **0.07% (0, 1, 1 crashes over 3 seeds), about 920 m** with 6 paths per car keeping every path, safer than the old Oracle (1.4%). The fair Oracle (same speeds and fail-safe) scores 0% and 1,139 m: the remaining gap is forecast error.
 
 **Names used here (2026-12-24):**
 
@@ -307,6 +307,25 @@ keep clear of, the Planner drives 124 m a drive shorter than with 3 (about 1,030
 
 Speed, measured in one process on 30 layouts: the DQN driver takes 18 ms a decision
 (mostly the simulator step), the Planner with the Forecaster 70 ms, 4 times as long.
+
+**Keeping every path, 3 seeds each (2026-12-27): 6 paths are safer, about 100 m shorter.**
+All with `--min-prob 0 --keep-brake --room 15`, Forecasters without history:
+
+| Paths per car | Seed 0 | Seed 1 | Seed 2 | Mean crashes | Mean distance |
+|---|---|---|---|---|---|
+| 3 | 2 | 5 | 2 | 3.0 (0.3%) | 1,022 m |
+| 6 | 1 | 1 | **0** | **0.7 (0.07%)** | 920 m |
+
+Every 6-path run is at or below the best 3-path run, so the gain is beyond seed luck;
+seed 2 is the first run of any driver with no crash on all 1,000 layouts. With 3 paths
+the 10% cut barely matters (2 crashes and 1,030 m with it, for seed 0). The cost is
+distance: each car's 6 paths together block more of the road, so the Planner passes
+less (23 m/s against 25.6). The one crash left is 2,000,442.
+
+`stack/plan_viewer.py --timing` shows why the Planner held back: paths that block a
+plan going farther than the chosen one are red, the rest grey, the farthest plan ruled
+out is dotted, and a time graph (time across, distance along the road up) shows the
+plan with its 7 m band and every path in a lane either plan uses.
 
 ## The plan
 
