@@ -1,6 +1,6 @@
 # Goal: a driver built the way real autonomous vehicles are
 
-Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts, and **0.6% (6 crashes), 1,084 m** with a fail-safe rule (`--keep-brake`), **0.2% (2 crashes), 1,030 m** when it also prefers room (`--room 15`), **0.1% (1 crash), 1,031 m** with a Forecaster that also sees the last second, safer than the old Oracle (1.4%). The fair Oracle (same speeds and fail-safe) scores 0% and 1,139 m: the remaining gap is forecast error.
+Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts, and **0.6% (6 crashes), 1,084 m** with a fail-safe rule (`--keep-brake`), **0.2% (2 crashes), 1,030 m** when it also prefers room (`--room 15`), about 0.3% (0.1 to 0.5% across Forecaster training seeds; history adds nothing), safer than the old Oracle (1.4%). The fair Oracle (same speeds and fail-safe) scores 0% and 1,139 m: the remaining gap is forecast error.
 
 **Names used here (2026-12-24):**
 
@@ -275,6 +275,22 @@ each driving with `--keep-brake --room 15`:
 
 One crash fewer is within luck on 1,000 layouts; 2,000,442 is left (the sudden brake
 no history shows).
+
+**Seed check (2026-12-27): history doesn't help; the 0.1% was luck.** Two more
+Forecasters each way on the same data, differing only in the random start
+(`train --seed`), each driving with `--keep-brake --room 15`:
+
+| Forecaster | Seed 0 | Seed 1 | Seed 2 | Mean |
+|---|---|---|---|---|
+| With history | 0.1% | 0.5% | 0.4% | 0.33% |
+| Without history | 0.2% (the first net, first data) | 0.4% | 0.3% | 0.30% |
+
+Distance is 1,028 to 1,032 m for all. The random start alone moves the crash rate
+between 0.1% and 0.5%, so single-run differences under about 0.4 points mean
+nothing; this stack is at about 0.3%. 2,000,442 and 2,000,957 crash with almost every
+net. Six paths per car (0.5%) failed for a measurable reason: on held-out examples
+four of the six paths each win 3 to 7% of the time and carry 2 to 6% probability, and
+they hold most lane changes, so the 10% cut drops them.
 
 ## The plan
 

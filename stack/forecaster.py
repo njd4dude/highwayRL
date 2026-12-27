@@ -236,8 +236,9 @@ def train(args) -> None:
         x = x[:, :-HISTORY_FEATURES]
     MODES = args.modes
     residual = (y - constant_velocity(vel)) / SCALE  # what to learn: how the path differs from keeping on
-    rng = np.random.default_rng(0)
-    order = rng.permutation(len(x))
+    order = np.random.default_rng(0).permutation(len(x))  # the same held-out examples for every seed
+    rng = np.random.default_rng(args.seed)
+    th.manual_seed(args.seed)
     val, tr = order[: len(x) // 10], order[len(x) // 10:]
     mean, std = x[tr].mean(0), x[tr].std(0) + 1e-6
     sizes = [x.shape[1]] + [args.hidden] * args.layers + [MODES * HORIZON * 2 + MODES]
@@ -270,7 +271,7 @@ def train(args) -> None:
               f"({time.time() - started:.0f}s)", flush=True)
 
     out_dir = FOLDER / (f"{datetime.now():%Y%m%d_%H%M%S}_net_{args.layers}x{args.hidden}_modes{MODES}"
-                        f"{'_history' if args.history else ''}_epochs{args.epochs}")
+                        f"{'_history' if args.history else ''}_epochs{args.epochs}{f'_seed{args.seed}' if args.seed else ''}")
     out_dir.mkdir(parents=True)
     weights = dict(mean=mean, std=std)
     for k, m in enumerate(m for m in net if isinstance(m, th.nn.Linear)):
@@ -288,7 +289,7 @@ def train(args) -> None:
               f"{np.linalg.norm(constant_velocity(vel[val]) - y[val], axis=2).mean():.2f} m ({HORIZON} s)")
     print(result, "->", out_dir)
     (out_dir / "train.json").write_text(json.dumps(dict(data=str(args.data), epochs=args.epochs, hidden=args.hidden,
-                                                        layers=args.layers, modes=MODES, history=args.history,
+                                                        layers=args.layers, modes=MODES, history=args.history, seed=args.seed,
                                                         horizon=HORIZON, result=result), indent=1))
     write_about(out_dir, args.change, args.hypothesis, result=result)
 
@@ -343,6 +344,7 @@ def main():
     p.add_argument("--hidden", type=int, default=256)
     p.add_argument("--layers", type=int, default=2)
     p.add_argument("--modes", type=int, default=MODES, help="Paths per car.")
+    p.add_argument("--seed", type=int, default=0, help="Starting weights and example order.")
     p.add_argument("--history", action="store_true", help="Also use the last second's change (data must have it).")
     p.set_defaults(func=train)
     p = sub.add_parser("score")
