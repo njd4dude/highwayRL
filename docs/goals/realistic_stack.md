@@ -379,6 +379,17 @@ car ahead braking hard, mostly on that car's likely paths (30% or more: 4,763; u
 guesses would free little; the gap the stop test asks for (the car ahead braking at
 6 m/s^2 while ours brakes about 5) is what blocks speeding up to pass.
 
+**Assuming the car ahead brakes less hard (`--brake-ahead 5` / `4`): small gains.** 3 seeds each:
+
+| `--brake-ahead` | Crashes (per seed) | Mean distance | Lane changes per drive |
+|---|---|---|---|
+| 6 | 0, 0, 0 | 831 m | 1.2 |
+| 5 | 0, 0, 0 | 841 m | 1.4 |
+| 4 | 1, 0, 0 (2,000,641) | 854 m | 2.3 |
+
+5 keeps zero crashes for +10 m; 4 changes lanes twice as often but adds only 23 m and
+brings back a crash. The braking gap is not the main thing holding distance down.
+
 ## The plan
 
 Each step keeps the old version available as an option, so results compare.
