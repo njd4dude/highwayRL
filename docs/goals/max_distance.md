@@ -37,6 +37,7 @@ scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
 | The same, + `--brake-rank`, 3 seeds | — | **0%, 0%, 0%**, 833 / 828 / 832 m |
 | The same, `--brake-ahead 5`, 3 seeds | — | **0%, 0%, 0%**, 842 / 838 / 842 m |
 | The same, `--brake-ahead 4`, 3 seeds | — | 0.1%, 0%, 0%, 852 / 854 / 856 m |
+| The same, `--brake-ahead 5 --wall-prob 0.03`, 3 seeds | — | 0%, 0%, 0%, 842 / 839 / 842 m |
 | The same, 3 paths per car, keeping every path, 3 seeds | — | 0.2%, 0.5%, 0.2% (mean 0.3%), 1,022 / 1,023 / 1,020 m |
 | The same, Forecaster without history, 3 seeds | — | 0.2%, 0.4%, 0.3% (mean 0.30%), about 1,030 m |
 | Planner with perfect prediction, speeds 0 to 30, `--keep-brake` (fair Oracle) | 0% | 0% (0 crashes), 1,139 m, 28.5 m/s |

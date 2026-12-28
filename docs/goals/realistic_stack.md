@@ -390,6 +390,10 @@ guesses would free little; the gap the stop test asks for (the car ahead braking
 5 keeps zero crashes for +10 m; 4 changes lanes twice as often but adds only 23 m and
 brings back a crash. The braking gap is not the main thing holding distance down.
 
+**Ignore paths under 3% for the 7 m limit (`--wall-prob 0.03`, with `--brake-ahead 5`): no change.**
+0, 0, 0 crashes; 842 / 839 / 842 m (841 m without it); 1.4 lane changes per drive either
+way. The braking check, which still counts every path, turns the same moves down.
+
 ## The plan
 
 Each step keeps the old version available as an option, so results compare.
