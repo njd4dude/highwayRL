@@ -21,7 +21,7 @@ numbered, and no time dots. Each nearby car's most likely path is a solid orange
 its other guesses dotted; a see-through box with its number shows where it should be in
 1 s. Our chosen plan is the solid blue line (with a see-through box where we'll be in
 1 s); for each other first move, the best plan starting with it, which the Planner
-didn't choose, is a dotted blue line labelled with that move.
+didn't choose, is a dotted navy line.
 
 The road is stretched across (lanes look wider than they are) so 200 m fit.
 
@@ -189,10 +189,6 @@ class View:
             if self.simple:
                 for move, alt in d.get("options", []):
                     ax.plot(alt[:, 0], alt[:, 1], color="#0b1f5c", linewidth=1.5, linestyle=(0, (2, 2)), zorder=4.2)
-                    at = alt[min(fpd, len(alt) - 1)]  # where it is after its first move, where plans part
-                    side = {3: (6, "left"), 4: (-6, "right")}.get(move, (0, "center"))  # speed up ahead, slow down behind
-                    ax.text(at[0] + side[0], at[1] - 1.6, PLAIN[move], fontsize=8, color="#0b1f5c", ha=side[1], va="bottom",
-                            zorder=8, clip_on=True, bbox=dict(facecolor="white", edgecolor="none", alpha=0.7, pad=0.5))
             ax.plot(plan["planned"][:, 0], plan["planned"][:, 1], color="#1f5fd6", linewidth=3.5, zorder=4)
             if plan["tail"] is not None:
                 ax.plot(plan["tail"][:, 0], plan["tail"][:, 1], color="#1f5fd6", linewidth=2 if self.simple else 2,
