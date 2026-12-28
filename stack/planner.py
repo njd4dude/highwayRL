@@ -23,6 +23,10 @@ on exact simulator copies, the ceiling to aim for.)
    behind us: a fail-safe, so the planner can't count on a lane change it hasn't
    started (being hit from behind while braking is the follower's to avoid). Moves
    that fail this rank below every move that passes, above any that comes too close.
+   With --brake-ahead A, that braking check must also stay clear if each car ahead
+   brakes at A m/s^2 from now (on each of its forecast sideways tracks): the car ahead
+   might slam on its brakes at any time, as real safety rules (e.g. RSS) assume. With
+   --brake-if-stuck, when every move comes too close, the Planner brakes.
    With --drift D, a forecast path that drifts more than D metres sideways also gets a
    copy that finishes the lane change (over 2 s from where its drift starts), since a
    car that starts to drift may go all the way: the Forecaster often guesses a half
@@ -157,6 +161,21 @@ def predicted_paths(sim, predict: str, min_prob: float, details: bool = False, d
     return paths
 
 
+def hard_brakes(sim, paths: np.ndarray, cars: np.ndarray, decel: float) -> np.ndarray:
+    """For --brake-ahead: each path of a car ahead of us, but with the car braking at `decel` m/s^2 from now until
+    it stops (same sideways track), so the keep-brake check holds even if the car ahead brakes as hard as it can."""
+    fpd = frames_per_decision()
+    seconds = np.arange(1, paths.shape[1] + 1) / fpd
+    others = [v for v in sim.road.vehicles if v is not sim.vehicle]
+    x0 = np.array([others[c].position[0] for c in cars])
+    v0 = np.array([max(others[c].speed * np.cos(others[c].heading), 0.0) for c in cars])
+    ahead = x0 > sim.vehicle.position[0]
+    t = np.minimum(seconds[None, :], (v0 / decel)[:, None])  # braking stops once the car stands still
+    hard = paths.copy()
+    hard[:, :, 0] = x0[:, None] + v0[:, None] * t - 0.5 * decel * t ** 2
+    return hard[ahead]
+
+
 class Ego:
     """Our car alone on the road, to work out where each move sequence takes it."""
 
@@ -274,13 +293,20 @@ def can_brake(ego: Ego, front: np.ndarray, frame: int, decisions: int, args) -> 
     return True
 
 
-def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args, weights=None) -> tuple[float, list[int]]:
-    """The best plan's value and its moves (fewer than `depth` if it comes too close before the end)."""
+def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args, weights=None,
+         hard=None) -> tuple[float, list[int]]:
+    """The best plan's value and its moves (fewer than `depth` if it comes too close before the end).
+
+    `hard` (top level only, for --brake-ahead): extra paths the keep-brake check must also stay clear of.
+    """
     ego.load(state)
     best, best_moves = None, [IDLE]
-    keep_brake = getattr(args, "keep_brake", False) and frame == 0 and depth == args.depth
+    top = frame == 0 and depth == args.depth
+    keep_brake = getattr(args, "keep_brake", False) and top
     if keep_brake:
         front = paths[paths[:, 0, 0] > ego.car.position[0] - LENGTH]
+        if hard is not None and len(hard):
+            front = np.concatenate([front, hard])
     for move in ego.moves():
         ego.load(state)
         metres, hit = run(ego, paths, move, frame, args, weights)
@@ -301,6 +327,8 @@ def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args
             value -= NO_BRAKE
         if best is None or value > best:
             best, best_moves = value, [move] + rest_moves
+    if top and getattr(args, "brake_if_stuck", False) and best < CRASH / 2 and SLOWER in ego.moves():
+        best_moves = [SLOWER]  # every move comes too close: brake rather than take whichever ranked first
     return best, best_moves
 
 
@@ -318,7 +346,8 @@ def drive(job: tuple) -> dict:
         weights = (cars, probs) if getattr(args, "room_prob", False) else None
         history = snapshot(sim)
         ego = Ego(sim)
-        _value, moves = plan(ego, paths, ego.save(), args.depth, 0, args, weights)
+        hard = hard_brakes(sim, paths, cars, args.brake_ahead) if getattr(args, "brake_ahead", 0) else None
+        _value, moves = plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard)
         action = moves[0]
         _obs, _r, terminated, truncated, info = env.step(action)
         distance += info["speed"] / config.decisions_per_second()
@@ -351,6 +380,11 @@ def main():
     parser.add_argument("--room-prob", action="store_true",
                         help="Weight the --room cost by each path's probability (summed per car) instead of counting "
                              "the nearest path in full, so unlikely paths cost little.")
+    parser.add_argument("--brake-ahead", type=float, default=0.0,
+                        help="With --keep-brake: the braking check must also stay clear if each car ahead brakes "
+                             "this hard (m/s^2; the simulator's cars can brake at most 6) from now on.")
+    parser.add_argument("--brake-if-stuck", action="store_true",
+                        help="If every move comes too close, brake (instead of the first move tried).")
     parser.add_argument("--keep-brake", action="store_true",
                         help="Prefer first moves after which braking alone still stays clear (a fail-safe).")
     parser.add_argument("--target-speeds", type=float, nargs="+",
@@ -368,7 +402,7 @@ def main():
         config.ENV_CONFIG = {**config.ENV_CONFIG, "action": {"type": "DiscreteMetaAction", "target_speeds": args.target_speeds}}
         speeds = "_speeds" + "-".join(f"{s:g}" for s in args.target_speeds)
     out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "path_planner") / (
-        f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_mx{args.margin_x:g}{'_keepbrake' if args.keep_brake else ''}{f'_drift{args.drift:g}' if args.drift else ''}{f'_room{args.room:g}w{args.room_weight:g}' if args.room else ''}{'prob' if getattr(args, 'room_prob', False) else ''}"
+        f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_mx{args.margin_x:g}{'_keepbrake' if args.keep_brake else ''}{f'_drift{args.drift:g}' if args.drift else ''}{f'_room{args.room:g}w{args.room_weight:g}' if args.room else ''}{'prob' if getattr(args, 'room_prob', False) else ''}{f'_brakeahead{args.brake_ahead:g}' if args.brake_ahead else ''}{'_stuckbrake' if args.brake_if_stuck else ''}"
         f"_my{args.margin_y:g}{f'_p{args.min_prob:g}' if args.paths else ''}{speeds}_seed{args.seed}_n{args.episodes}")
     out.mkdir(parents=True)
     write_about(out, args.change, args.hypothesis, more="Running; the result is added when it ends.")
