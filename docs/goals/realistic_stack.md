@@ -335,6 +335,23 @@ each car's paths count by their probability. 6 paths, keeping every path, 3 seed
 
 The same layouts crash (2,000,442). The hard 7 m limit still applies to every path.
 
+**Keep a gap to stop even if the car ahead brakes hard (`--brake-ahead 6 --brake-if-stuck`,
+2026-12-27): same crash count, 107 m less.** 2,000,442 crashed because we followed car 1
+12 m back at 25 m/s while it went 20 and it then moved over and braked; stopping behind a
+car braking at 6 m/s^2 (the simulator's limit for other cars; ours brakes about 5) needs
+about 34 m there. With `--brake-ahead 6` the keep-brake check also stays clear of a copy of
+each forecast path of each car ahead braking at 6 m/s^2; `--brake-if-stuck` brakes when
+every move comes too close (before, ties went to the first move tried). Best setup plus
+both, 3 seeds:
+
+| | Seed 0 | Seed 1 | Seed 2 | Mean crashes | Mean distance |
+|---|---|---|---|---|---|
+| Best setup (room by probability) | 1 | 1 | 0 | 0.7 | 952 m |
+| + brake-ahead 6 + brake-if-stuck | 0 | 0 | 2 | 0.7 | 845 m |
+
+2,000,442 no longer crashes, but seed 2 crashes on 2,000,211 and 2,000,575 (seconds 4-5,
+after speeding up to 30 m/s and changing lanes behind slower cars).
+
 ## The plan
 
 Each step keeps the old version available as an option, so results compare.
