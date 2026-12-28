@@ -20,12 +20,12 @@ With --simple, made to see why the Planner chose its plan:
 - faint lines for the whole route of each guess (each car in its own colour) and of
   our plan;
 - at each decision, first the Planner's imagined future, played forward 0 to 5 s, the
-  boxes sliding along those lines: our car where the plan puts it (blue), the farthest plan it turned down (dashed blue
-  outline), and each guess for every car that matters (its own colour, more solid =
-  more likely); a box turns red-edged where it's too close at that moment;
+  boxes sliding along those lines: our car where the plan puts it (blue) and each guess
+  for every car that matters (its own colour, more solid = more likely); a box turns
+  red-edged where it's too close at that moment;
 - then the real second, the cars that matter in colour and the rest grey;
-- a plain-words line saying which car and guess ruled out each plan that would have
-  gone farther. Cars that never come within 15 m of any plan at the same moment are
+- a plain-words line saying, for each other first move, why its best plan lost: which
+  car's guess came too close and when, or how much shorter it was. Cars that never come within 15 m of any plan at the same moment are
   left out.
 
 The road is stretched across (lanes look wider than they are) so 200 m fit.
@@ -106,7 +106,7 @@ def route_of(plan: dict) -> np.ndarray:
 
 def explain(sim, paths, cars, probs, moves, plan, args) -> dict:
     """Why this plan: for each other first move, the best plan starting with it and why it lost (too close to which
-    car's guess and when, or how much shorter); the farthest of them (to draw), and the cars that matter."""
+    car's guess and when, or how much shorter), and the cars that matter."""
     fpd = pp.frames_per_decision()
     ego = pp.Ego(sim)
     start = ego.save()
@@ -128,11 +128,9 @@ def explain(sim, paths, cars, probs, moves, plan, args) -> dict:
                     hit = len(route) - 1
                 route.append(pos.copy())
         turned_down.append((move, np.array(route), hit, rest))
-    lines, runner_up = [], None
+    lines = []
     # the ones that come too close first, then the farthest
     for move, route, hit, rest in sorted(turned_down, key=lambda t: (t[2] is None, -t[1][-1, 0])):
-        if runner_up is None or route[-1, 0] > runner_up[-1, 0]:
-            runner_up = route
         short = chosen[-1, 0] - route[-1, 0]
         if hit is not None:
             j = blocker(paths, route[hit + 1], hit, args)
@@ -149,7 +147,7 @@ def explain(sim, paths, cars, probs, moves, plan, args) -> dict:
         d = np.abs(paths[:, :n] - route[None, 1:n + 1])
         near = ((d[..., 0] < pp.LENGTH + RELEVANT) & (d[..., 1] < pp.WIDTH + args.margin_y)).any(1)
         relevant |= set(cars[near].tolist())
-    return dict(why=why, farthest=runner_up, relevant=relevant)
+    return dict(why=why, relevant=relevant)
 
 
 def blocker(paths, pos, frame, args) -> int | None:
@@ -204,9 +202,6 @@ class View:
                             alpha=0.2 + 0.5 * d["probs"][j], zorder=2, solid_capstyle="round")
             route = route_of(d["plan"])
             ax.plot(route[:, 0], route[:, 1], color="#1f5fd6", linewidth=2.5, alpha=0.5, zorder=2.2)
-            if d.get("farthest") is not None:
-                ax.plot(d["farthest"][:, 0], d["farthest"][:, 1], color="#1f5fd6", linewidth=1.5, linestyle=(0, (3, 3)),
-                        alpha=0.7, zorder=2.2)
         if f is None:
             others = [v for v in sim.road.vehicles if v is not sim.vehicle]
             for v in sim.road.vehicles:
@@ -221,27 +216,24 @@ class View:
                       "GREY = cars that don't")
         else:
             args, paths, cars, probs = d["args"], d["paths"], d["cars"], d["probs"]
-            route, alt = route_of(d["plan"]), d.get("farthest")
+            route = route_of(d["plan"])
             ours = route[min(f, len(route) - 1)]
-            theirs = alt[min(f, len(alt) - 1)] if alt is not None else None
             close = lambda a, b: abs(a[0] - b[0]) < pp.LENGTH + args.margin_x and abs(a[1] - b[1]) < pp.WIDTH + args.margin_y
             for j in np.argsort(probs):  # likeliest drawn last, on top
                 if cars[j] not in relevant:
                     continue
                 pos = paths[j, f - 1] if f >= 1 else d["start"][cars[j]]
-                hit = close(pos, ours) or (theirs is not None and close(pos, theirs))
+                hit = close(pos, ours)
                 ax.add_patch(Rectangle((pos[0] - pp.LENGTH / 2, pos[1] - pp.WIDTH / 2), pp.LENGTH, pp.WIDTH,
                                        facecolor=car_colour(cars[j]), alpha=0.2 + 0.7 * probs[j], zorder=3,
                                        edgecolor="red" if hit else "none", linewidth=3 if hit else 0))
                 ax.text(pos[0], pos[1], f"{cars[j] + 1}", ha="center", va="center", fontsize=8, fontweight="bold",
                         alpha=0.4 + 0.6 * probs[j], zorder=3.5, clip_on=True)
-            if theirs is not None:
-                self.car(theirs, "#1f5fd6", fill=False, style="--", width=2)
             self.car(ours, "#1f5fd6", label="us")
             ax.text(0.995, 0.93, f"IMAGINED  +{f * self.dt:.1f} s", transform=ax.transAxes, ha="right", va="top",
                     fontsize=16, fontweight="bold", color="#1f5fd6")
-            legend = ("LINES = whole guessed paths   BOXES = where everyone is at this moment (blue = us, dashed = the plan "
-                      "turned down)   more solid = more likely   RED EDGE = too close now")
+            legend = ("LINES = whole paths (blue = our plan)   BOXES = where everyone is at this moment (blue = us)   "
+                      "more solid = more likely   RED EDGE = too close now")
         ax.set_xlim(x0, x0 + BEHIND + AHEAD)
         ax.set_ylim((self.lanes - 0.5) * 4 + 0.5, -2.5)  # lane 0 at the top, as in the simulator
         ax.set_yticks([])
