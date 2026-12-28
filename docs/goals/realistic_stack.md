@@ -352,6 +352,22 @@ both, 3 seeds:
 2,000,442 no longer crashes, but seed 2 crashes on 2,000,211 and 2,000,575 (seconds 4-5,
 after speeding up to 30 m/s and changing lanes behind slower cars).
 
+**Rank by how long braking stays clear (`--brake-rank`, 2026-12-27): 0 crashes on all 3 seeds.**
+Both crashes above came from the braking check failing for every move (the start puts
+cars close enough that, counting the hard-brake copies, nothing passes); the check then
+couldn't tell moves apart and the Planner took the farthest, speeding up and cutting in
+behind slower cars. With `--brake-rank`, among moves that fail it, the one whose braking
+stays clear longest wins before distance.
+
+| | Seed 0 | Seed 1 | Seed 2 | Mean crashes | Mean distance |
+|---|---|---|---|---|---|
+| Best setup (room by probability) | 1 | 1 | 0 | 0.7 | 952 m |
+| + brake-ahead 6 + brake-if-stuck | 0 | 0 | 2 | 0.7 | 845 m |
+| **+ brake-rank** | **0** | **0** | **0** | **0 (0 in 3,000)** | **831 m** |
+
+For scale, on the same 1,000 layouts: always keep going 99.6% crashes, 370 m; random
+moves 77.6%, 295 m; always slow down 0%, 54 m; the Oracle 0%, 1,139 m.
+
 ## The plan
 
 Each step keeps the old version available as an option, so results compare.
