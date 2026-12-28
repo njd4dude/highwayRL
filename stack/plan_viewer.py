@@ -326,7 +326,8 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
         history = pp.snapshot(sim)
         ego = pp.Ego(sim)
         weights = (cars, probs) if getattr(args, "room_prob", False) else None
-        value, moves = pp.plan(ego, paths, ego.save(), args.depth, 0, args, weights)
+        hard = pp.hard_brakes(sim, paths, cars, args.brake_ahead) if getattr(args, "brake_ahead", 0) else None
+        value, moves = pp.plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard)
         assert moves[0] == recorded, f"layout {layout} decision {step + 1}: planned {moves[0]}, recorded {recorded}"
         others = [v for v in sim.road.vehicles if v is not sim.vehicle]
         view.decision = dict(paths=paths, cars=cars, probs=probs, likely=likely, args=args,
