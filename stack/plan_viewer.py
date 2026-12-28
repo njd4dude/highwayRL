@@ -16,17 +16,12 @@ results.json) and draws, frame by frame, from above:
 - if the plan comes too close to a predicted path, a red cross where, and the red
   outline of the car it was too close to.
 
-With --simple, made to see why the Planner chose its plan:
-- faint lines for the whole route of each guess (each car in its own colour) and of
-  our plan;
-- at each decision, first the Planner's imagined future, played forward 0 to 5 s, the
-  boxes sliding along those lines: our car where the plan puts it (blue) and each guess
-  for every car that matters (its own colour, more solid = more likely); a box turns
-  red-edged where it's too close at that moment;
-- then the real second, the cars that matter in colour and the rest grey;
-- a plain-words line saying, for each other first move, why its best plan lost: which
-  car's guess came too close and when, or how much shorter it was. Cars that never come within 15 m of any plan at the same moment are
-  left out.
+With --simple, made to see why the Planner chose its plan: our plan (blue line), the
+cars that matter in their own colours with a line for each forecast guess (more solid =
+more likely), other cars grey, and a plain-words line saying, for each other first
+move, why its best plan lost: which car's guess came too close and when, or how much
+shorter it was. Cars that never come within 15 m of any plan at the same moment are
+grey.
 
 The road is stretched across (lanes look wider than they are) so 200 m fit.
 
@@ -37,6 +32,7 @@ Writes <run>/plan_view/layout-<id>.mp4 and all.mp4.
 """
 import argparse
 import json
+import textwrap
 from pathlib import Path
 
 import config  # first, to limit math threads before numpy loads
@@ -59,7 +55,7 @@ DECISION_HOLD = 2  # extra frames on each new plan, to read it
 END_HOLD = 10
 PLAIN = {0: "change left", 1: "keep going", 2: "change right", 3: "speed up", 4: "slow down"}
 NEAR = 60  # metres: with --simple, forecasts shown only for cars this close
-CAR_COLOURS = ["#ff7f0e", "#2ca02c", "#9467bd", "#8c564b", "#e377c2", "#bcbd22", "#7f7f7f", "#d4a017",
+CAR_COLOURS = ["#ff7f0e", "#2ca02c", "#9467bd", "#8c564b", "#e377c2", "#bcbd22", "#00a86b", "#d4a017",
                "#006400", "#ff69b4", "#a0522d", "#808000", "#4b0082", "#ff4500"]  # nothing blue (ours) or red (crash)
 
 
@@ -140,7 +136,7 @@ def explain(sim, paths, cars, probs, moves, plan, args) -> dict:
             lines.append(f"Not '{PLAIN[move]}': {short:.0f} m less in 5 s{later}")
         else:
             lines.append(f"Not '{PLAIN[move]}': as far, but less room or no safe way to brake")
-    why = "   ".join(lines)
+    why = "\n".join(textwrap.wrap("   ".join(lines), 160, break_on_hyphens=False))
     relevant = set()
     for route in [chosen] + [t[1] for t in turned_down]:
         n = min(len(route) - 1, paths.shape[1])
@@ -161,8 +157,8 @@ class View:
         self.simple = simple
         self.sim = sim
         self.lanes = sim.config["lanes_count"]
-        self.fig, self.ax = plt.subplots(figsize=(16, 4.6 if simple else 4.2), dpi=80)
-        self.fig.subplots_adjust(left=0.02, right=0.99, top=0.76 if simple else 0.80, bottom=0.15 if simple else 0.17)
+        self.fig, self.ax = plt.subplots(figsize=(16, 4.9 if simple else 4.2), dpi=80)
+        self.fig.subplots_adjust(left=0.02, right=0.99, top=0.72 if simple else 0.80, bottom=0.14 if simple else 0.17)
         self.frames = []
         self.decision = None  # what was predicted and planned at the last decision
         self.k = 0  # frames since that decision
@@ -183,11 +179,11 @@ class View:
             self.ax.text(pos[0], pos[1], label, ha="center", va="center", fontsize=9, fontweight="bold",
                          color="white", zorder=7, clip_on=True)
 
-    def draw_simple(self, f: int | None = None) -> None:
-        """The real scene now (f None), or the Planner's imagined scene f frames ahead of the last decision."""
+    def draw_simple(self) -> None:
+        """The real scene now, the guessed paths of the cars that matter, our plan, and why."""
         ax, sim, d = self.ax, self.sim, self.decision
         ax.clear()
-        x0 = (d["plan"]["planned"][0, 0] if f is not None else sim.vehicle.position[0]) - BEHIND
+        x0 = sim.vehicle.position[0] - BEHIND
         for i in range(self.lanes + 1):  # lane lines
             y = (i - 0.5) * 4
             edge = i in (0, self.lanes)
@@ -199,41 +195,20 @@ class View:
                 if d["cars"][j] in relevant:
                     line = np.vstack([d["start"][d["cars"][j]], d["paths"][j]])
                     ax.plot(line[:, 0], line[:, 1], color=car_colour(d["cars"][j]), linewidth=2,
-                            alpha=0.2 + 0.5 * d["probs"][j], zorder=2, solid_capstyle="round")
+                            alpha=0.3 + 0.6 * d["probs"][j], zorder=2, solid_capstyle="round")
             route = route_of(d["plan"])
-            ax.plot(route[:, 0], route[:, 1], color="#1f5fd6", linewidth=2.5, alpha=0.5, zorder=2.2)
-        if f is None:
-            others = [v for v in sim.road.vehicles if v is not sim.vehicle]
-            for v in sim.road.vehicles:
-                if x0 - 10 < v.position[0] < x0 + BEHIND + AHEAD + 10:
-                    if v is sim.vehicle:
-                        self.car(v.position, "red" if v.crashed else "#1f5fd6", label="us")
-                    else:
-                        n = others.index(v)
-                        shown = n in relevant
-                        self.car(v.position, car_colour(n) if shown else "#ddd", label=str(n + 1) if shown else None)
-            legend = ("BLUE = us and our plan   COLOURED = cars that matter, with their guessed paths (more solid = more likely)   "
-                      "GREY = cars that don't")
-        else:
-            args, paths, cars, probs = d["args"], d["paths"], d["cars"], d["probs"]
-            route = route_of(d["plan"])
-            ours = route[min(f, len(route) - 1)]
-            close = lambda a, b: abs(a[0] - b[0]) < pp.LENGTH + args.margin_x and abs(a[1] - b[1]) < pp.WIDTH + args.margin_y
-            for j in np.argsort(probs):  # likeliest drawn last, on top
-                if cars[j] not in relevant:
-                    continue
-                pos = paths[j, f - 1] if f >= 1 else d["start"][cars[j]]
-                hit = close(pos, ours)
-                ax.add_patch(Rectangle((pos[0] - pp.LENGTH / 2, pos[1] - pp.WIDTH / 2), pp.LENGTH, pp.WIDTH,
-                                       facecolor=car_colour(cars[j]), alpha=0.2 + 0.7 * probs[j], zorder=3,
-                                       edgecolor="red" if hit else "none", linewidth=3 if hit else 0))
-                ax.text(pos[0], pos[1], f"{cars[j] + 1}", ha="center", va="center", fontsize=8, fontweight="bold",
-                        alpha=0.4 + 0.6 * probs[j], zorder=3.5, clip_on=True)
-            self.car(ours, "#1f5fd6", label="us")
-            ax.text(0.995, 0.93, f"IMAGINED  +{f * self.dt:.1f} s", transform=ax.transAxes, ha="right", va="top",
-                    fontsize=16, fontweight="bold", color="#1f5fd6")
-            legend = ("LINES = whole paths (blue = our plan)   BOXES = where everyone is at this moment (blue = us)   "
-                      "more solid = more likely   RED EDGE = too close now")
+            ax.plot(route[:, 0], route[:, 1], color="#1f5fd6", linewidth=3, alpha=0.8, zorder=2.2)
+        others = [v for v in sim.road.vehicles if v is not sim.vehicle]
+        for v in sim.road.vehicles:
+            if x0 - 10 < v.position[0] < x0 + BEHIND + AHEAD + 10:
+                if v is sim.vehicle:
+                    self.car(v.position, "red" if v.crashed else "#1f5fd6", label="us")
+                else:
+                    n = others.index(v)
+                    shown = n in relevant
+                    self.car(v.position, car_colour(n) if shown else "#ddd", label=str(n + 1) if shown else None)
+        legend = ("BLUE = us and our plan   COLOURED = cars that matter, with their guessed paths (more solid = more likely)   "
+                  "GREY = cars that don't")
         ax.set_xlim(x0, x0 + BEHIND + AHEAD)
         ax.set_ylim((self.lanes - 0.5) * 4 + 0.5, -2.5)  # lane 0 at the top, as in the simulator
         ax.set_yticks([])
@@ -340,9 +315,8 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
                             f"Does now: {PLAIN[recorded].upper()}")
             if view.recording:
                 view.decision.update(explain(sim, paths, cars, probs, moves, view.decision["plan"], args))
-                imagined = list(range(0, len(route_of(view.decision["plan"])), 2))  # every 0.4 s
-                for f in [0] * DECISION_HOLD + imagined + [imagined[-1]] * DECISION_HOLD:
-                    view.draw_simple(f)
+                for _ in range(1 + DECISION_HOLD * 3):
+                    view.draw_simple()
         elif view.recording:
             for _ in range(1 + DECISION_HOLD):
                 view.draw()
