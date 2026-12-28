@@ -16,11 +16,12 @@ results.json) and draws, frame by frame, from above:
 - if the plan comes too close to a predicted path, a red cross where, and the red
   outline of the car it was too close to.
 
-With --simple: forecasts only for cars near ours, the plan in plain words, and instead
-of time dots, a see-through box wherever each car's forecast puts it at 1 s, 2 s, ... 6 s
-(more solid = more likely) and wherever our plan puts our car (blue). Every car carries
-a number, also on its boxes, so you can tell whose future is whose; the n-th box out
-from a car is n seconds ahead.
+With --simple: forecasts only for cars near ours, the plan in plain words, every car
+numbered, and no time dots. Each nearby car's most likely path is a solid orange line,
+its other guesses dotted; a see-through box with its number shows where it should be in
+1 s. Our chosen plan is the solid blue line (with a see-through box where we'll be in
+1 s); for each other first move, the best plan starting with it, which the Planner
+didn't choose, is a dotted blue line labelled with that move.
 
 The road is stretched across (lanes look wider than they are) so 200 m fit.
 
@@ -84,6 +85,28 @@ def plan_path(sim, paths, moves, args) -> dict:
     return dict(planned=np.array(planned), tail=np.array(tail) if tail else None, hit=hit)
 
 
+def options(sim, paths, moves, args) -> list[tuple[int, np.ndarray]]:
+    """For each first move other than the chosen one: the best plan starting with it, as a route (kept on after)."""
+    fpd = pp.frames_per_decision()
+    ego = pp.Ego(sim)
+    start = ego.save()
+    out = []
+    for move in ego.moves():
+        if move == moves[0]:
+            continue
+        ego.load(start)
+        route = [ego.car.position.copy()] + [p.copy() for p in ego.drive(move, fpd)]
+        rest = []
+        if args.depth > 1:
+            _v, rest = pp.plan(ego, paths, ego.save(), args.depth - 1, fpd, args)
+            ego.load(start)
+            route = [ego.car.position.copy()] + [p.copy() for p in ego.drive(move, fpd)]
+        for m in rest + [pp.IDLE] * (args.depth - 1 - len(rest) + args.tail):
+            route += [p.copy() for p in ego.drive(m, fpd)]
+        out.append((move, np.array(route)))
+    return out
+
+
 def blocker(paths, pos, frame, args) -> int | None:
     d = np.abs(paths[:, frame] - pos)
     near = np.where((d[:, 0] < pp.LENGTH + args.margin_x) & (d[:, 1] < pp.WIDTH + args.margin_y))[0]
@@ -143,14 +166,14 @@ class View:
                     continue
                 line = np.vstack([d["start"][cars[j]], paths[j]])
                 if self.simple:
-                    ax.plot(line[:, 0], line[:, 1], color="#ff8c00", alpha=0.3, linewidth=1, zorder=2)
-                    for s in range(1, len(SECOND_COLOURS) + 1):
-                        pos = paths[j, s * fpd - 1]
-                        near = labelled.setdefault((cars[j], s), [])
-                        new = all(np.abs(pos - q).max() > 2.5 for q in near)
-                        if new:
-                            near.append(pos)
-                        self.ghost(pos, "#ff8c00", 0.08 + 0.4 * probs[j], str(cars[j] + 1) if new else None)
+                    ax.plot(line[:, 0], line[:, 1], color="#ff8c00", linewidth=2 if likely[j] else 1.5,
+                            linestyle="-" if likely[j] else (0, (2, 2)), alpha=0.9 if likely[j] else 0.3 + 0.6 * probs[j], zorder=2)
+                    pos = paths[j, fpd - 1]
+                    near = labelled.setdefault(cars[j], [])
+                    new = all(np.abs(pos - q).max() > 2.5 for q in near)
+                    if new:
+                        near.append(pos)
+                    self.ghost(pos, "#ff8c00", 0.1 + 0.35 * probs[j], str(cars[j] + 1) if new else None)
                     continue
                 ax.plot(line[:, 0], line[:, 1], color="#ff8c00", alpha=0.25 + 0.75 * probs[j], linewidth=1.5, zorder=2)
                 for s in range(1, len(SECOND_COLOURS) + 1 if not self.simple else 1):
@@ -160,14 +183,20 @@ class View:
                 if likely[j] and not self.simple and 1 <= self.k <= paths.shape[1]:
                     self.car(paths[j, self.k - 1], "#ff8c00", fill=False, style="--", width=1)
             plan = d["plan"]
+            if self.simple:
+                for move, alt in d.get("options", []):
+                    ax.plot(alt[:, 0], alt[:, 1], color="#1f5fd6", linewidth=1.5, linestyle=(0, (2, 2)), alpha=0.7, zorder=3.8)
+                    at = alt[min(fpd, len(alt) - 1)]  # where it is after its first move, where plans part
+                    side = {3: (6, "left"), 4: (-6, "right")}.get(move, (0, "center"))  # speed up ahead, slow down behind
+                    ax.text(at[0] + side[0], at[1] - 1.6, PLAIN[move], fontsize=8, color="#1f5fd6", ha=side[1], va="bottom",
+                            zorder=8, clip_on=True, bbox=dict(facecolor="white", edgecolor="none", alpha=0.7, pad=0.5))
             ax.plot(plan["planned"][:, 0], plan["planned"][:, 1], color="#1f5fd6", linewidth=3.5, zorder=4)
             if plan["tail"] is not None:
-                ax.plot(plan["tail"][:, 0], plan["tail"][:, 1], color="#1f5fd6", linewidth=2, linestyle="--", zorder=4)
+                ax.plot(plan["tail"][:, 0], plan["tail"][:, 1], color="#1f5fd6", linewidth=2 if self.simple else 2,
+                        linestyle="-" if self.simple else "--", zorder=4)
             route = np.vstack([plan["planned"]] + ([plan["tail"][1:]] if plan["tail"] is not None else []))
-            if self.simple:
-                for s in range(1, len(SECOND_COLOURS) + 1):
-                    if s * fpd < len(route):
-                        self.ghost(route[s * fpd], "#1f5fd6", 0.25, f"{s}s")
+            if self.simple and fpd < len(route):
+                self.ghost(route[fpd], "#1f5fd6", 0.3, "1s")
             for s in range(1, len(SECOND_COLOURS) + 1 if not self.simple else 1):
                 if s * fpd < len(route):
                     ax.plot(*route[s * fpd], "o", color=SECOND_COLOURS[s - 1], markersize=8,
@@ -194,8 +223,8 @@ class View:
                   "blue: the chosen plan (dashed = keep-on-or-brake check)   red X: plan comes too close   "
                   "dot colour = time ahead: " + "  ".join(f"{s} s" for s in range(1, 7)))
         if self.simple:
-            legend = ("SEE-THROUGH BLUE = where we plan to be at 1s, 2s ...    SEE-THROUGH ORANGE = where that numbered car "
-                      "may be, one box per second (more solid = more likely)    RED X = too close")
+            legend = ("SOLID BLUE = our plan   DOTTED BLUE = plans it didn't choose   SOLID ORANGE = a car's likeliest path   "
+                      "DOTTED ORANGE = its other guesses   SEE-THROUGH BOXES = where each car will be in 1 s")
         ax.set_xlabel(legend, fontsize=8 if not self.simple else 10)
         for s, c in enumerate(SECOND_COLOURS if not self.simple else [], 1):  # colour key under the legend
             self.fig.patches.append(Rectangle((0.78 + 0.025 * s, 0.015), 0.012, 0.03, transform=self.fig.transFigure,
@@ -225,6 +254,8 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
         others = [v for v in sim.road.vehicles if v is not sim.vehicle]
         view.decision = dict(paths=paths, cars=cars, probs=probs, likely=likely, args=args,
                              start=np.array([v.position for v in others]), plan=plan_path(sim, paths, moves, args))
+        if simple and step >= start:
+            view.decision["options"] = options(sim, paths, moves, args)
         view.k = 0
         view.recording = step >= start
         clear = value > pp.CRASH / 2
