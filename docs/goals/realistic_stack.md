@@ -366,7 +366,10 @@ stays clear longest wins before distance.
 | **+ brake-rank** | **0** | **0** | **0** | **0 (0 in 3,000)** | **831 m** |
 
 For scale, on the same 1,000 layouts: always keep going 99.6% crashes, 370 m; random
-moves 77.6%, 295 m; always slow down 0%, 54 m; the Oracle 0%, 1,139 m.
+moves 77.6%, 295 m; always slow down 0%, 54 m; the Oracle 0%, 1,139 m. Holding a steady
+speed in the starting lane: 10 m/s 0%, 417 m; 15 m/s 0%, 607 m; 20 m/s 3.0%, 791 m. So
+the zero-crash Planner is only 40 m ahead of a steady 20 m/s (which crashes 3%), and
+224 m ahead of the fastest steady speed with no crashes.
 
 ## The plan
 
