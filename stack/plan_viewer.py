@@ -107,9 +107,14 @@ def measure(sim, paths, cars, probs, seq, args, weights, hard=None) -> dict:
     ego = pp.Ego(sim)
     route, hit, room = [ego.car.position.copy()], None, {}
     no_brake = False
-    front = paths[paths[:, 0, 0] > ego.car.position[0] - pp.LENGTH]
+    keep = paths[:, 0, 0] > ego.car.position[0] - pp.LENGTH
+    front, who = paths[keep], [(int(c), float(p), False) for c, p in zip(cars[keep], probs[keep])]
     if hard is not None and len(hard):
+        others = [v for v in sim.road.vehicles if v is not sim.vehicle]
+        ahead = np.array([others[c].position[0] > sim.vehicle.position[0] for c in cars], bool)
         front = np.concatenate([front, hard])
+        who += [(int(c), float(p), True) for c, p in zip(cars[ahead], probs[ahead])]
+    brake_block = None
     for i, m in enumerate(seq):
         for pos in ego.drive(m, fpd):
             f = len(route) - 1
@@ -127,8 +132,31 @@ def measure(sim, paths, cars, probs, seq, args, weights, hard=None) -> dict:
                     room[c] = room.get(c, 0) + args.room_weight * short.max() / fpd
             route.append(pos.copy())
         if i == 0 and getattr(args, "keep_brake", False) and hit is None:
-            no_brake = not pp.can_brake(ego, front, fpd, args.depth - 1 + args.tail, args)
-    return dict(route=np.array(route), hit=hit, metres=route[-1][0] - route[0][0], room=room, no_brake=no_brake)
+            brake_block = braking_blocker(ego, front, who, fpd, args)
+            no_brake = brake_block is not None
+    return dict(route=np.array(route), hit=hit, metres=route[-1][0] - route[0][0], room=room, no_brake=no_brake,
+                brake_block=brake_block)
+
+
+def braking_blocker(ego, front, who, frame, args):
+    """As pp.can_brake, but which path braking first comes too close to: (car, probability, is it the hard-brake
+    copy), or None if braking stays clear."""
+    state = ego.save()
+    for _ in range(args.depth - 1 + args.tail):
+        for pos in ego.drive(pp.SLOWER, pp.frames_per_decision()):
+            if pp.blocked(pos, front, frame, args.margin_x, args.margin_y):
+                ego.load(state)
+                return who[blocker(front, pos, frame, args)]
+            frame += 1
+    ego.load(state)
+    return None
+
+
+def brake_reason(block) -> str:
+    car, p, hard = block
+    if hard:
+        return f"can't stop in time if car {car + 1} brakes hard"
+    return f"braking after it comes too close to car {car + 1}'s {p:.0%} guess"
 
 
 def explain(sim, paths, cars, probs, moves, plan, args, weights=None, hard=None) -> dict:
@@ -158,7 +186,7 @@ def explain(sim, paths, cars, probs, moves, plan, args, weights=None, hard=None)
             j = blocker(paths, m["route"][m["hit"] + 1], m["hit"], args)
             lines.append(f"Not '{name}': car {cars[j] + 1}'s {probs[j]:.0%} guess too close in {(m['hit'] + 1) / fpd:.1f} s")
         elif m["no_brake"] and not chosen["no_brake"]:
-            lines.append(f"Not '{name}': can't stop in time after it if the car ahead brakes hard")
+            lines.append(f"Not '{name}': {brake_reason(m['brake_block'])}")
         elif gain > 1 and nearer is not None:
             lines.append(f"Not '{name}': {gain:.0f} m farther, but closer to car {nearer + 1}'s guess (prefer room)")
         elif gain < -1:
@@ -175,7 +203,7 @@ def explain(sim, paths, cars, probs, moves, plan, args, weights=None, hard=None)
         d = np.abs(paths[:, :n] - route[None, 1:n + 1])
         near = ((d[..., 0] < pp.LENGTH + RELEVANT) & (d[..., 1] < pp.WIDTH + args.margin_y)).any(1)
         relevant |= set(cars[near].tolist())
-    return dict(why=why, relevant=relevant)
+    return dict(why=why, relevant=relevant, brake_block=chosen["brake_block"])
 
 
 def blocker(paths, pos, frame, args) -> int | None:
@@ -345,14 +373,17 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
         if simple:
             plain = "  then  ".join(PLAIN[m] for m in moves)
             no_brake = clear and getattr(args, "keep_brake", False) and value < -pp.NO_BRAKE / 2
-            safe = ("NO SAFE PLAN LEFT: every plan comes too close to a guess" if not clear else
-                    "clear of every guess, but can't stop in time if the car ahead brakes hard" if no_brake else
-                    "clear of every guess, and can stop in time if the car ahead brakes hard"
-                    if getattr(args, "keep_brake", False) else "clear of every guess")
-            view.caption = (f"Second {step + 1}   {sim.vehicle.speed:.0f} m/s   Plan: {plain}   ({safe})   "
-                            f"Does now: {PLAIN[recorded].upper()}")
+            caption = lambda safe: (f"Second {step + 1}   {sim.vehicle.speed:.0f} m/s   Plan: {plain}   ({safe})   "
+                                    f"Does now: {PLAIN[recorded].upper()}")
+            even = ", even if the car ahead brakes hard" if getattr(args, "brake_ahead", 0) else ""
+            view.caption = caption("NO SAFE PLAN LEFT: every plan comes too close to a guess" if not clear else
+                                   "clear of every guess, but braking after it isn't" if no_brake else
+                                   f"clear of every guess, and braking after it stays clear{even}"
+                                   if getattr(args, "keep_brake", False) else "clear of every guess")
             if view.recording:
                 view.decision.update(explain(sim, paths, cars, probs, moves, view.decision["plan"], args, weights, hard))
+                if no_brake and view.decision.get("brake_block") is not None:
+                    view.caption = caption("clear of every guess, but " + brake_reason(view.decision["brake_block"]))
                 for _ in range(1 + DECISION_HOLD * 3):
                     view.draw_simple()
         elif view.recording:
