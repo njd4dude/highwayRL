@@ -100,13 +100,43 @@ def route_of(plan: dict) -> np.ndarray:
     return np.vstack([plan["planned"]] + ([plan["tail"][1:]] if plan["tail"] is not None else []))
 
 
-def explain(sim, paths, cars, probs, moves, plan, args) -> dict:
-    """Why this plan: for each other first move, the best plan starting with it and why it lost (too close to which
-    car's guess and when, or how much shorter), and the cars that matter."""
+def measure(sim, paths, cars, probs, seq, args, weights) -> dict:
+    """Drive a move sequence (kept on to the end, even past coming too close): its route, where it first comes too
+    close, metres covered, the --room cost by car, and whether braking after its first move stays clear."""
+    fpd = pp.frames_per_decision()
+    ego = pp.Ego(sim)
+    route, hit, room = [ego.car.position.copy()], None, {}
+    no_brake = False
+    front = paths[paths[:, 0, 0] > ego.car.position[0] - pp.LENGTH]
+    for i, m in enumerate(seq):
+        for pos in ego.drive(m, fpd):
+            f = len(route) - 1
+            if hit is None and pp.blocked(pos, paths, f, args.margin_x, args.margin_y):
+                hit = f
+            if getattr(args, "room", 0) and f < paths.shape[1]:
+                d = np.abs(paths[:, f] - pos)
+                short = np.clip(args.room - (d[:, 0] - pp.LENGTH), 0, None) * (d[:, 1] < pp.WIDTH + args.margin_y)
+                per_car = np.bincount(cars, short * probs) if weights is not None else None
+                if per_car is not None and per_car.max() > 0:
+                    c = int(per_car.argmax())
+                    room[c] = room.get(c, 0) + args.room_weight * per_car[c] / fpd
+                elif per_car is None and short.max() > 0:
+                    c = int(cars[short.argmax()])
+                    room[c] = room.get(c, 0) + args.room_weight * short.max() / fpd
+            route.append(pos.copy())
+        if i == 0 and getattr(args, "keep_brake", False) and hit is None:
+            no_brake = not pp.can_brake(ego, front, fpd, args.depth - 1 + args.tail, args)
+    return dict(route=np.array(route), hit=hit, metres=route[-1][0] - route[0][0], room=room, no_brake=no_brake)
+
+
+def explain(sim, paths, cars, probs, moves, plan, args, weights=None) -> dict:
+    """Why this plan: for each other first move, the best plan starting with it and why it lost: too close to
+    which car's guess and when, no safe way to brake, how much shorter, or nearer which car's guess (room)."""
     fpd = pp.frames_per_decision()
     ego = pp.Ego(sim)
     start = ego.save()
-    chosen = route_of(plan)
+    pad = lambda seq: seq + [pp.IDLE] * (args.depth - len(seq) + args.tail)
+    chosen = measure(sim, paths, cars, probs, pad(list(moves)), args, weights)
     turned_down = []
     for move in ego.moves():
         if move == moves[0]:
@@ -114,31 +144,31 @@ def explain(sim, paths, cars, probs, moves, plan, args) -> dict:
         ego.load(start)
         for _ in ego.drive(move, fpd):
             pass
-        rest = pp.plan(ego, paths, ego.save(), args.depth - 1, fpd, args)[1] if args.depth > 1 else []
-        # the whole plan, kept on to the end even past where it comes too close, so its length compares fairly
-        ego.load(start)
-        route, hit = [ego.car.position.copy()], None
-        for m in [move] + rest + [pp.IDLE] * (args.depth - 1 - len(rest) + args.tail):
-            for pos in ego.drive(m, fpd):
-                if hit is None and pp.blocked(pos, paths, len(route) - 1, args.margin_x, args.margin_y):
-                    hit = len(route) - 1
-                route.append(pos.copy())
-        turned_down.append((move, np.array(route), hit, rest))
+        rest = pp.plan(ego, paths, ego.save(), args.depth - 1, fpd, args, weights)[1] if args.depth > 1 else []
+        turned_down.append((move, rest, measure(sim, paths, cars, probs, pad([move] + rest), args, weights)))
     lines = []
-    # the ones that come too close first, then the farthest
-    for move, route, hit, rest in sorted(turned_down, key=lambda t: (t[2] is None, -t[1][-1, 0])):
-        short = chosen[-1, 0] - route[-1, 0]
-        if hit is not None:
-            j = blocker(paths, route[hit + 1], hit, args)
-            lines.append(f"Not '{PLAIN[move]}': car {cars[j] + 1}'s {probs[j]:.0%} guess too close in {(hit + 1) / fpd:.1f} s")
-        elif short > 1:
+    for move, rest, m in sorted(turned_down, key=lambda t: (t[2]["hit"] is None, -t[2]["metres"])):
+        name = PLAIN[move]
+        gain = m["metres"] - chosen["metres"]
+        extra = {c: v - chosen["room"].get(c, 0) for c, v in m["room"].items()}
+        nearer = max(extra, key=extra.get) if extra and max(extra.values()) > 0.5 else None
+        if m["hit"] is not None:
+            j = blocker(paths, m["route"][m["hit"] + 1], m["hit"], args)
+            lines.append(f"Not '{name}': car {cars[j] + 1}'s {probs[j]:.0%} guess too close in {(m['hit'] + 1) / fpd:.1f} s")
+        elif m["no_brake"] and not chosen["no_brake"]:
+            lines.append(f"Not '{name}': no safe way to brake after it")
+        elif gain > 1 and nearer is not None:
+            lines.append(f"Not '{name}': {gain:.0f} m farther, but closer to car {nearer + 1}'s guess (prefer room)")
+        elif gain < -1:
             later = " (it would have to slow down later)" if pp.SLOWER in rest else ""
-            lines.append(f"Not '{PLAIN[move]}': {short:.0f} m less in 5 s{later}")
+            lines.append(f"Not '{name}': {-gain:.0f} m less in 5 s{later}")
+        elif nearer is not None:
+            lines.append(f"Not '{name}': as far, but closer to car {nearer + 1}'s guess (prefer room)")
         else:
-            lines.append(f"Not '{PLAIN[move]}': as far, but less room or no safe way to brake")
+            lines.append(f"Not '{name}': about the same, ranked just below")
     why = "\n".join(textwrap.wrap("   ".join(lines), 160, break_on_hyphens=False))
     relevant = set()
-    for route in [chosen] + [t[1] for t in turned_down]:
+    for route in [chosen["route"]] + [t[2]["route"] for t in turned_down]:
         n = min(len(route) - 1, paths.shape[1])
         d = np.abs(paths[:, :n] - route[None, 1:n + 1])
         near = ((d[..., 0] < pp.LENGTH + RELEVANT) & (d[..., 1] < pp.WIDTH + args.margin_y)).any(1)
@@ -295,7 +325,8 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
                                                         drift=getattr(args, "drift", 0.0), history=history)
         history = pp.snapshot(sim)
         ego = pp.Ego(sim)
-        value, moves = pp.plan(ego, paths, ego.save(), args.depth, 0, args)
+        weights = (cars, probs) if getattr(args, "room_prob", False) else None
+        value, moves = pp.plan(ego, paths, ego.save(), args.depth, 0, args, weights)
         assert moves[0] == recorded, f"layout {layout} decision {step + 1}: planned {moves[0]}, recorded {recorded}"
         others = [v for v in sim.road.vehicles if v is not sim.vehicle]
         view.decision = dict(paths=paths, cars=cars, probs=probs, likely=likely, args=args,
@@ -314,7 +345,7 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
             view.caption = (f"Second {step + 1}   {sim.vehicle.speed:.0f} m/s   Plan: {plain}   ({safe})   "
                             f"Does now: {PLAIN[recorded].upper()}")
             if view.recording:
-                view.decision.update(explain(sim, paths, cars, probs, moves, view.decision["plan"], args))
+                view.decision.update(explain(sim, paths, cars, probs, moves, view.decision["plan"], args, weights))
                 for _ in range(1 + DECISION_HOLD * 3):
                     view.draw_simple()
         elif view.recording:

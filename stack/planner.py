@@ -30,7 +30,8 @@ on exact simulator copies, the ceiling to aim for.)
    With --room R, among sequences that stay clear, room counts too: each second spent with
    less than R metres bumper to bumper to a path in our lane costs --room-weight metres
    of distance for every metre short, so a plan that squeezes in at the minimum loses
-   to one with space to spare unless it goes clearly farther.
+   to one with space to spare unless it goes clearly farther. With --room-prob, each car's
+   paths count by their probability, so an unlikely path costs little room.
    If every sequence fails, the one that stays clear longest is chosen (usually
    braking or moving away), not the one that goes farthest.
 
@@ -207,7 +208,7 @@ def blocked(pos: np.ndarray, paths: np.ndarray, frame: int, mx: float, my: float
     return bool(np.any((d[:, 0] < LENGTH + mx) & (d[:, 1] < WIDTH + my)))
 
 
-def run(ego: Ego, paths: np.ndarray, move: int, start_frame: int, args) -> tuple[float, int | None]:
+def run(ego: Ego, paths: np.ndarray, move: int, start_frame: int, args, weights=None) -> tuple[float, int | None]:
     """Drive one decision from the ego's current state: metres covered (less the --room cost), and the frame it came too close (None if it didn't)."""
     fpd = frames_per_decision()
     x0 = ego.car.position[0]
@@ -216,17 +217,25 @@ def run(ego: Ego, paths: np.ndarray, move: int, start_frame: int, args) -> tuple
         if blocked(pos, paths, start_frame + k, args.margin_x, args.margin_y):
             return ego.car.position[0] - x0 - cost, start_frame + k
         if room and start_frame + k < paths.shape[1]:
-            cost += args.room_weight * tight(pos, paths, start_frame + k, room, args.margin_y) / fpd
+            cost += args.room_weight * tight(pos, paths, start_frame + k, room, args.margin_y, weights) / fpd
     return ego.car.position[0] - x0 - cost, None
 
 
-def tight(pos: np.ndarray, paths: np.ndarray, frame: int, room: float, my: float) -> float:
-    """Metres short of `room` between our car and the nearest path in our lane, bumper to bumper (0 if none is that close)."""
+def tight(pos: np.ndarray, paths: np.ndarray, frame: int, room: float, my: float, weights=None) -> float:
+    """Metres short of `room` between our car and the paths in our lane, bumper to bumper (0 if none is that close).
+
+    Without `weights`, the nearest such path counts in full. With weights (each path's car and probability, for
+    --room-prob), each car counts its paths' shortfalls weighted by their probability, and the worst car counts.
+    """
     d = np.abs(paths[:, frame] - pos)
     same_lane = d[:, 1] < WIDTH + my
     if not same_lane.any():
         return 0.0
-    return max(0.0, room - (d[same_lane, 0].min() - LENGTH))
+    short = np.clip(room - (d[:, 0] - LENGTH), 0, None) * same_lane
+    if weights is None:
+        return float(short[same_lane].max())
+    cars, probs = weights
+    return float(np.bincount(cars, short * probs).max())
 
 
 def failed(frame: int, metres: float) -> float:
@@ -234,14 +243,14 @@ def failed(frame: int, metres: float) -> float:
     return CRASH + LATER * frame + metres
 
 
-def tail_value(ego: Ego, paths: np.ndarray, state: tuple, frame: int, args) -> tuple[float, int | None]:
+def tail_value(ego: Ego, paths: np.ndarray, state: tuple, frame: int, args, weights=None) -> tuple[float, int | None]:
     """Metres over `tail` more decisions keeping on, or braking if that comes too close; and the frame it came too close."""
     latest = None
     for fallback in (IDLE, SLOWER):
         ego.load(state)
         metres, f = 0.0, frame
         for _ in range(args.tail):
-            gained, hit = run(ego, paths, fallback, f, args)
+            gained, hit = run(ego, paths, fallback, f, args, weights)
             if hit is not None:
                 latest = hit if latest is None else max(latest, hit)
                 break
@@ -265,7 +274,7 @@ def can_brake(ego: Ego, front: np.ndarray, frame: int, decisions: int, args) -> 
     return True
 
 
-def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args) -> tuple[float, list[int]]:
+def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args, weights=None) -> tuple[float, list[int]]:
     """The best plan's value and its moves (fewer than `depth` if it comes too close before the end)."""
     ego.load(state)
     best, best_moves = None, [IDLE]
@@ -274,17 +283,17 @@ def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args
         front = paths[paths[:, 0, 0] > ego.car.position[0] - LENGTH]
     for move in ego.moves():
         ego.load(state)
-        metres, hit = run(ego, paths, move, frame, args)
+        metres, hit = run(ego, paths, move, frame, args, weights)
         rest_moves = []
         no_brake = keep_brake and hit is None and not can_brake(
             ego, front, frame + frames_per_decision(), args.depth - 1 + args.tail, args)
         if hit is not None:
             value = failed(hit, metres)
         elif depth > 1:
-            rest, rest_moves = plan(ego, paths, ego.save(), depth - 1, frame + frames_per_decision(), args)
+            rest, rest_moves = plan(ego, paths, ego.save(), depth - 1, frame + frames_per_decision(), args, weights)
             value = rest + metres if rest > CRASH / 2 else rest  # a failed rest keeps its frame-based value
         elif args.tail:
-            tail, hit = tail_value(ego, paths, ego.save(), frame + frames_per_decision(), args)
+            tail, hit = tail_value(ego, paths, ego.save(), frame + frames_per_decision(), args, weights)
             value = metres + tail if hit is None else failed(hit, metres)
         else:
             value = metres
@@ -304,10 +313,12 @@ def drive(job: tuple) -> dict:
     distance, steps, crashed, actions = 0.0, 0, False, []
     history = {}  # each car's speed and sideways position one decision ago, for a Forecaster that uses it
     while True:
-        paths = predicted_paths(sim, args.predict, args.min_prob, drift=getattr(args, "drift", 0.0), history=history)
+        paths, cars, probs, _likely = predicted_paths(sim, args.predict, args.min_prob, details=True,
+                                                      drift=getattr(args, "drift", 0.0), history=history)
+        weights = (cars, probs) if getattr(args, "room_prob", False) else None
         history = snapshot(sim)
         ego = Ego(sim)
-        _value, moves = plan(ego, paths, ego.save(), args.depth, 0, args)
+        _value, moves = plan(ego, paths, ego.save(), args.depth, 0, args, weights)
         action = moves[0]
         _obs, _r, terminated, truncated, info = env.step(action)
         distance += info["speed"] / config.decisions_per_second()
@@ -337,6 +348,9 @@ def main():
                         help="Metres bumper to bumper the planner would like to keep to any path in our lane: each second "
                              "closer costs --room-weight metres of distance for every metre short (0: off).")
     parser.add_argument("--room-weight", type=float, default=1.0)
+    parser.add_argument("--room-prob", action="store_true",
+                        help="Weight the --room cost by each path's probability (summed per car) instead of counting "
+                             "the nearest path in full, so unlikely paths cost little.")
     parser.add_argument("--keep-brake", action="store_true",
                         help="Prefer first moves after which braking alone still stays clear (a fail-safe).")
     parser.add_argument("--target-speeds", type=float, nargs="+",
@@ -354,7 +368,7 @@ def main():
         config.ENV_CONFIG = {**config.ENV_CONFIG, "action": {"type": "DiscreteMetaAction", "target_speeds": args.target_speeds}}
         speeds = "_speeds" + "-".join(f"{s:g}" for s in args.target_speeds)
     out = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "path_planner") / (
-        f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_mx{args.margin_x:g}{'_keepbrake' if args.keep_brake else ''}{f'_drift{args.drift:g}' if args.drift else ''}{f'_room{args.room:g}w{args.room_weight:g}' if args.room else ''}"
+        f"{datetime.now():%Y%m%d_%H%M%S}_{args.predict}_depth{args.depth}_tail{args.tail}_mx{args.margin_x:g}{'_keepbrake' if args.keep_brake else ''}{f'_drift{args.drift:g}' if args.drift else ''}{f'_room{args.room:g}w{args.room_weight:g}' if args.room else ''}{'prob' if getattr(args, 'room_prob', False) else ''}"
         f"_my{args.margin_y:g}{f'_p{args.min_prob:g}' if args.paths else ''}{speeds}_seed{args.seed}_n{args.episodes}")
     out.mkdir(parents=True)
     write_about(out, args.change, args.hypothesis, more="Running; the result is added when it ends.")
