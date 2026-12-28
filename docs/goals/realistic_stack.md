@@ -1,6 +1,6 @@
 # Goal: a driver built the way real autonomous vehicles are
 
-Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts, and **0.6% (6 crashes), 1,084 m** with a fail-safe rule (`--keep-brake`), **0.2% (2 crashes), 1,030 m** when it also prefers room (`--room 15`), about 0.3% (0.1 to 0.5% across Forecaster training seeds; history adds nothing), **0.07% (0, 1, 1 crashes over 3 seeds), about 920 m** with 6 paths per car keeping every path, safer than the old Oracle (1.4%). The fair Oracle (same speeds and fail-safe) scores 0% and 1,139 m: the remaining gap is forecast error.
+Started 2026-12-22 · **Status: open, the current focus.** A learned predictor is built (steps 4 and 6). It predicts better but drives worse (25% crashes): the planner exploits its errors. A realistic planner (learned paths for each car, geometry check, no simulator inside) reached 1.9% crashes and 1,121 m on the 1,000 unseen layouts, and **0.6% (6 crashes), 1,084 m** with a fail-safe rule (`--keep-brake`), **0.2% (2 crashes), 1,030 m** when it also prefers room (`--room 15`), about 0.3% (0.1 to 0.5% across Forecaster training seeds; history adds nothing), **0.07% (0, 1, 1 crashes over 3 seeds), about 920 m** with 6 paths per car keeping every path (952 m with the room cost weighted by probability), safer than the old Oracle (1.4%). The fair Oracle (same speeds and fail-safe) scores 0% and 1,139 m: the remaining gap is forecast error.
 
 **Names used here (2026-12-24):**
 
@@ -321,6 +321,19 @@ seed 2 is the first run of any driver with no crash on all 1,000 layouts. With 3
 the 10% cut barely matters (2 crashes and 1,030 m with it, for seed 0). The cost is
 distance: each car's 6 paths together block more of the road, so the Planner passes
 less (23 m/s against 25.6). The one crash left is 2,000,442.
+
+**Room cost weighted by probability (`--room-prob`, 2026-12-27): +32 m, same crashes.**
+The room cost counted the nearest path in our lane in full, so with every path kept a
+5% guess cost as much room as a 90% one (seen on 2,000,123 at second 35: speeding up went
+5 m farther but lost on room to car 5's unlikely lane-change guess). With `--room-prob`
+each car's paths count by their probability. 6 paths, keeping every path, 3 seeds:
+
+| | Seed 0 | Seed 1 | Seed 2 | Mean crashes | Mean distance |
+|---|---|---|---|---|---|
+| Room cost, nearest path in full | 1 | 1 | 0 | 0.7 | 920 m |
+| **Room cost by probability** | 1 | 1 | 0 | **0.7 (0.07%)** | **952 m** |
+
+The same layouts crash (2,000,442). The hard 7 m limit still applies to every path.
 
 ## The plan
 
