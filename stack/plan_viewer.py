@@ -166,8 +166,11 @@ class View:
                     continue
                 line = np.vstack([d["start"][cars[j]], paths[j]])
                 if self.simple:
-                    ax.plot(line[:, 0], line[:, 1], color="#ff8c00", linewidth=2 if likely[j] else 1.5,
-                            linestyle="-" if likely[j] else (0, (2, 2)), alpha=0.9 if likely[j] else 0.3 + 0.6 * probs[j], zorder=2)
+                    if likely[j]:
+                        ax.plot(line[:, 0], line[:, 1], color="#ffb347", linewidth=3, zorder=2)
+                    else:  # dotted, darker and on top, so it shows even along a solid line
+                        ax.plot(line[:, 0], line[:, 1], color="#b34700", linewidth=1.5, linestyle=(0, (2, 2)),
+                                alpha=0.4 + 0.6 * probs[j], zorder=2.5)
                     pos = paths[j, fpd - 1]
                     near = labelled.setdefault(cars[j], [])
                     new = all(np.abs(pos - q).max() > 2.5 for q in near)
@@ -185,10 +188,10 @@ class View:
             plan = d["plan"]
             if self.simple:
                 for move, alt in d.get("options", []):
-                    ax.plot(alt[:, 0], alt[:, 1], color="#1f5fd6", linewidth=1.5, linestyle=(0, (2, 2)), alpha=0.7, zorder=3.8)
+                    ax.plot(alt[:, 0], alt[:, 1], color="#0b1f5c", linewidth=1.5, linestyle=(0, (2, 2)), zorder=4.2)
                     at = alt[min(fpd, len(alt) - 1)]  # where it is after its first move, where plans part
                     side = {3: (6, "left"), 4: (-6, "right")}.get(move, (0, "center"))  # speed up ahead, slow down behind
-                    ax.text(at[0] + side[0], at[1] - 1.6, PLAIN[move], fontsize=8, color="#1f5fd6", ha=side[1], va="bottom",
+                    ax.text(at[0] + side[0], at[1] - 1.6, PLAIN[move], fontsize=8, color="#0b1f5c", ha=side[1], va="bottom",
                             zorder=8, clip_on=True, bbox=dict(facecolor="white", edgecolor="none", alpha=0.7, pad=0.5))
             ax.plot(plan["planned"][:, 0], plan["planned"][:, 1], color="#1f5fd6", linewidth=3.5, zorder=4)
             if plan["tail"] is not None:
@@ -223,8 +226,8 @@ class View:
                   "blue: the chosen plan (dashed = keep-on-or-brake check)   red X: plan comes too close   "
                   "dot colour = time ahead: " + "  ".join(f"{s} s" for s in range(1, 7)))
         if self.simple:
-            legend = ("SOLID BLUE = our plan   DOTTED BLUE = plans it didn't choose   SOLID ORANGE = a car's likeliest path   "
-                      "DOTTED ORANGE = its other guesses   SEE-THROUGH BOXES = where each car will be in 1 s")
+            legend = ("SOLID BLUE = our plan   DOTTED NAVY = plans it didn't choose   SOLID ORANGE = a car's likeliest path   "
+                      "DOTTED BROWN = its other guesses   SEE-THROUGH BOXES = where each car will be in 1 s")
         ax.set_xlabel(legend, fontsize=8 if not self.simple else 10)
         for s, c in enumerate(SECOND_COLOURS if not self.simple else [], 1):  # colour key under the legend
             self.fig.patches.append(Rectangle((0.78 + 0.025 * s, 0.015), 0.012, 0.03, transform=self.fig.transFigure,
