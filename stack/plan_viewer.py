@@ -17,8 +17,10 @@ results.json) and draws, frame by frame, from above:
   outline of the car it was too close to.
 
 With --simple, made to see why the Planner chose its plan:
-- at each decision, first the Planner's imagined future, played forward 0 to 5 s: our
-  car where the plan puts it (blue), the farthest plan it turned down (dashed blue
+- faint lines for the whole route of each guess (each car in its own colour) and of
+  our plan;
+- at each decision, first the Planner's imagined future, played forward 0 to 5 s, the
+  boxes sliding along those lines: our car where the plan puts it (blue), the farthest plan it turned down (dashed blue
   outline), and each guess for every car that matters (its own colour, more solid =
   more likely); a box turns red-edged where it's too close at that moment;
 - then the real second, the cars that matter in colour and the rest grey;
@@ -194,6 +196,17 @@ class View:
             ax.plot([x0, x0 + BEHIND + AHEAD], [y, y], color="black" if edge else "#999",
                     linestyle="-" if edge else (0, (6, 6)), linewidth=1.5 if edge else 1, zorder=1)
         relevant = d["relevant"] if d is not None and "relevant" in d else set()
+        if d is not None and "relevant" in d:  # faint lines: the whole route of each guess, and of our plans
+            for j in range(len(d["paths"])):
+                if d["cars"][j] in relevant:
+                    line = np.vstack([d["start"][d["cars"][j]], d["paths"][j]])
+                    ax.plot(line[:, 0], line[:, 1], color=car_colour(d["cars"][j]), linewidth=2,
+                            alpha=0.2 + 0.5 * d["probs"][j], zorder=2, solid_capstyle="round")
+            route = route_of(d["plan"])
+            ax.plot(route[:, 0], route[:, 1], color="#1f5fd6", linewidth=2.5, alpha=0.5, zorder=2.2)
+            if d.get("farthest") is not None:
+                ax.plot(d["farthest"][:, 0], d["farthest"][:, 1], color="#1f5fd6", linewidth=1.5, linestyle=(0, (3, 3)),
+                        alpha=0.7, zorder=2.2)
         if f is None:
             others = [v for v in sim.road.vehicles if v is not sim.vehicle]
             for v in sim.road.vehicles:
@@ -204,7 +217,8 @@ class View:
                         n = others.index(v)
                         shown = n in relevant
                         self.car(v.position, car_colour(n) if shown else "#ddd", label=str(n + 1) if shown else None)
-            legend = ("BLUE = us   COLOURED = cars that matter to the plan   GREY = cars that don't")
+            legend = ("BLUE = us and our plan   COLOURED = cars that matter, with their guessed paths (more solid = more likely)   "
+                      "GREY = cars that don't")
         else:
             args, paths, cars, probs = d["args"], d["paths"], d["cars"], d["probs"]
             route, alt = route_of(d["plan"]), d.get("farthest")
@@ -226,8 +240,8 @@ class View:
             self.car(ours, "#1f5fd6", label="us")
             ax.text(0.995, 0.93, f"IMAGINED  +{f * self.dt:.1f} s", transform=ax.transAxes, ha="right", va="top",
                     fontsize=16, fontweight="bold", color="#1f5fd6")
-            legend = ("BLUE = us on the chosen plan   DASHED BLUE = the farthest plan it turned down   "
-                      "COLOURED = each guess for a car (more solid = more likely)   RED EDGE = too close at this moment")
+            legend = ("LINES = whole guessed paths   BOXES = where everyone is at this moment (blue = us, dashed = the plan "
+                      "turned down)   more solid = more likely   RED EDGE = too close now")
         ax.set_xlim(x0, x0 + BEHIND + AHEAD)
         ax.set_ylim((self.lanes - 0.5) * 4 + 0.5, -2.5)  # lane 0 at the top, as in the simulator
         ax.set_yticks([])
