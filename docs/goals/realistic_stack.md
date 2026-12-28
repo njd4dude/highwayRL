@@ -394,6 +394,11 @@ brings back a crash. The braking gap is not the main thing holding distance down
 0, 0, 0 crashes; 842 / 839 / 842 m (841 m without it); 1.4 lane changes per drive either
 way. The braking check, which still counts every path, turns the same moves down.
 
+**3 paths per car with every braking rule (`--brake-ahead 5`): crashes come back for 18 m.**
+2, 2, 0 crashes (2,000,586, 2,000,796; 2,000,562, 2,000,984, all in seconds 2-3);
+858 / 859 / 860 m against 0, 0, 0 and 841 m with 6 paths. The braking rules don't make up for the
+missing paths, and with them on 3 paths no longer drives much farther.
+
 ## The plan
 
 Each step keeps the old version available as an option, so results compare.
