@@ -371,6 +371,14 @@ speed in the starting lane: 10 m/s 0%, 417 m; 15 m/s 0%, 607 m; 20 m/s 3.0%, 791
 the zero-crash Planner is only 40 m ahead of a steady 20 m/s (which crashes 3%), and
 224 m ahead of the fastest steady speed with no crashes.
 
+**What stops it passing (2026-12-27).** Replaying 300 drives of the zero-crash setup,
+every move that would have gone 3 m or more farther than the chosen one, and what turned
+it down: 12,643 such moves, 75% of them speeding up. 76% failed the stop test against the
+car ahead braking hard, mostly on that car's likely paths (30% or more: 4,763; under 10%:
+2,248); 14% the 7 m limit; 10% the stop test against a guess itself. So skipping unlikely
+guesses would free little; the gap the stop test asks for (the car ahead braking at
+6 m/s^2 while ours brakes about 5) is what blocks speeding up to pass.
+
 ## The plan
 
 Each step keeps the old version available as an option, so results compare.
