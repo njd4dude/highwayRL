@@ -1,0 +1,22 @@
+# Ideas
+
+Ranked, best first. The loop takes the top open idea, and adds new ones as it learns.
+Mark one done with the notebook entry numbers that tested it.
+
+## Open
+
+1. **Weighted stop test.** A move fails the stop test only if the guesses (and their hard-brake copies) that braking would hit add up to more than 10% for a car. Try 10%, then 5% / 20% if it's safe. (The user's idea.)
+2. **Compare with the Oracle.** Find roads where the Oracle passes and the Planner stays behind; record what blocked the Planner there (stop test, 7 m rule, room cost). Analysis, not a judged run: use it to pick ideas.
+3. **Brake-ahead by lane.** Hard braking (5) only for the car ahead in our lane; gentler (like 3) for cars in the lanes beside us.
+4. **Lower or drop the room cost.** room 10, room 5, room 0.
+5. **Plan 4 moves ahead** (depth 4) so a pass can pay off inside the plan. Check how much slower it is first.
+6. **Reaction time.** The stop test waits 1 decision before braking. Safer and more realistic; expect less distance.
+
+## Needs a human
+
+- Retraining the Forecaster (more data, longer training): the judge's 3 Forecasters are fixed.
+- Our car braking harder (about 10 m/s per second, like a real car): changes the simulator, so it isn't comparable.
+
+## Done
+
+- Room by probability, brake-ahead 6/5/4, brake-if-stuck, brake-rank, wall-prob, 3 paths: notebook entries 1-8.

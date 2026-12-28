@@ -1,0 +1,11 @@
+{
+ "goal": "0 crashes first (on all 3 Forecasters), then the most distance per 40 s drive.",
+ "metrics": [
+  {"name": "crashes", "better": "lower", "tie": 0, "surprise": 0},
+  {"name": "distance_m", "better": "higher", "tie": 2, "surprise": 15}
+ ],
+ "judge": "venv/Scripts/python.exe research/judge.py",
+ "code": ["stack/*.py", "config.py"],
+ "locked": ["research/judge.py", "research/research.json"],
+ "sanity_every": 5
+}

@@ -1,0 +1,12 @@
+{
+ "idea": "6 paths, every path kept, keep-brake, room 15 by probability, brake-ahead 5, brake-if-stuck, brake-rank (set by hand 2026-12-27)",
+ "args": ["--min-prob", "0", "--keep-brake", "--room", "15", "--room-weight", "1", "--room-prob", "--brake-ahead", "5", "--brake-if-stuck", "--brake-rank", "--target-speeds", "0", "5", "10", "15", "20", "25", "30"],
+ "code": "imported",
+ "commit": "2045313",
+ "time": "2026-12-27T20:30:00",
+ "cards": {
+  "screen": {"crashes": 0, "distance_m": 842.08, "crashes_each": [0], "roads": 1000, "stage": "screen", "imported": true},
+  "full": {"crashes": 0, "distance_m": 840.62, "crashes_each": [0, 0, 0], "roads": 1000, "stage": "full", "imported": true}
+ },
+ "history": []
+}

@@ -1,0 +1,39 @@
+# highwayRL notes for the research loop
+
+What the loop must know that the code doesn't say.
+
+## The project
+
+- A Planner (`stack/planner.py`) drives in highway-env using a Forecaster's guessed paths for the other cars. Experiments are mostly new Planner options.
+- Names: say Forecaster, Planner, Oracle, DQN driver, Plan viewer. Never "old/new planner".
+- The user ranks by **crashes first, then distance**. "0 crashes" means 0 on each of the 3 Forecasters. Report crashes per Forecaster (like 0/0/0), never added up as "3,000 drives".
+
+## How to add an idea to the Planner
+
+- Add it as a new command-line option that is **off by default**, so the best setup's results don't change (the sanity check proves it).
+- Add its folder-name suffix next to the others in `main()` and a line to the docstring.
+- Pass it to the judge as Planner flags after `--`, on top of the best setup's flags.
+- Use `research/judge.py smoke` (5 roads) to check it runs before spending 7 minutes on screen.
+
+## Off limits
+
+- `research/judge.py`, `research/research.json`, `research/locks.json`, `research/best.json`: never edit.
+- Runs from the confirm stage (roads 5,000,000+): never open their folders or results.
+- `runs/fast_highway/paths/` (the Forecasters): never change.
+
+## Git
+
+- Commit straight to main. A loop commit ends with:
+
+  ```
+  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  ```
+
+- Commit only ideas that were promoted. A failed idea's code is saved by rloop in `research/diffs/`; undo it with `git checkout -- stack/`.
+- Don't edit `docs/goals/` during a session; the user updates the goal pages after reading the report.
+
+## Videos for the report
+
+For a new crash or a big gain, make a Plan viewer video of the road:
+`venv/Scripts/python.exe -m stack.plan_viewer <run folder> --layouts <road>`
+(the run folder is in the card's `per_forecaster[].run`). The user judges by watching, so a video beats a paragraph.
