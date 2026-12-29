@@ -23,15 +23,26 @@ from stable_baselines3 import DQN
 
 def load_corrections(path: Path) -> dict[str, np.ndarray]:
     """Every corrected decision in a corrections.json, as arrays."""
-    decisions = [d for c in json.loads(path.read_text(encoding="utf-8"))["corrections"] for d in c["decisions"]]
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    decisions = []
+    for correction in saved["corrections"]:  # one per crash
+        decisions.extend(correction["decisions"])  # one per key press
     if not decisions:
         raise ValueError(f"{path} has no corrections yet")
+
+    observations, actions, rewards, next_observations, dones = [], [], [], [], []
+    for decision in decisions:
+        observations.append(decision["obs"])
+        actions.append(decision["action"])
+        rewards.append(decision["reward"])
+        next_observations.append(decision["next_obs"])
+        dones.append(decision["terminated"])
     return dict(
-        observations=np.array([d["obs"] for d in decisions], dtype=np.float32),
-        actions=np.array([d["action"] for d in decisions], dtype=np.int64),
-        rewards=np.array([d["reward"] for d in decisions], dtype=np.float32),
-        next_observations=np.array([d["next_obs"] for d in decisions], dtype=np.float32),
-        dones=np.array([d["terminated"] for d in decisions], dtype=np.float32),
+        observations=np.array(observations, dtype=np.float32),
+        actions=np.array(actions, dtype=np.int64),
+        rewards=np.array(rewards, dtype=np.float32),
+        next_observations=np.array(next_observations, dtype=np.float32),
+        dones=np.array(dones, dtype=np.float32),
     )
 
 
@@ -39,8 +50,12 @@ class DemoDQN(DQN):
     """A DQN that also learns from a teacher's moves. Call `set_demos` before `learn`."""
 
     def set_demos(self, demos: dict[str, np.ndarray], batch: int, margin: float, weight: float) -> None:
-        self.demos = {key: th.as_tensor(value, device=self.device) for key, value in demos.items()}
-        self.demo_batch, self.margin, self.margin_weight = batch, margin, weight
+        self.demos = {}
+        for key, value in demos.items():
+            self.demos[key] = th.as_tensor(value, device=self.device)
+        self.demo_batch = batch
+        self.margin = margin
+        self.margin_weight = weight
 
     def train(self, gradient_steps: int, batch_size: int = 100) -> None:
         # As DQN.train, plus `demo_batch` corrections in every batch and the margin loss on them.
@@ -64,10 +79,16 @@ class DemoDQN(DQN):
             q = self.q_net(observations)
             td_loss = F.smooth_l1_loss(q.gather(1, actions[:, None]).flatten(), target)
 
+            # The margin loss, on the corrections only (the last rows of the batch).
+            # For one correction with Q-values [1.0, 2.0, 0.5, ...] and the teacher's move 0:
+            # add the margin to every move but the teacher's -> [1.0, 2.8, 1.3, ...],
+            # take the best of those (2.8), and subtract the teacher's own Q (1.0): loss 1.8.
             demo_q = q[-self.demo_batch:]
             teacher = demo["actions"][:, None]
-            margins = th.full_like(demo_q, self.margin).scatter(1, teacher, 0.0)
-            margin_loss = ((demo_q + margins).max(dim=1).values - demo_q.gather(1, teacher).flatten()).mean()
+            margins = th.full_like(demo_q, self.margin).scatter(1, teacher, 0.0)  # margin everywhere, 0 on the teacher's move
+            best_with_margin = (demo_q + margins).max(dim=1).values
+            teacher_q = demo_q.gather(1, teacher).flatten()
+            margin_loss = (best_with_margin - teacher_q).mean()
 
             loss = td_loss + self.margin_weight * margin_loss
             self.policy.optimizer.zero_grad()

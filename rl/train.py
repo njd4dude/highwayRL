@@ -74,6 +74,19 @@ from rl.evaluate import (
 
 MODELS = {"dqn": DQN, "ppo": PPO}
 
+# Settings that put a resumed run in a different branch of its chain when they change.
+BRANCH_HYPERPARAMETERS = (
+    "learning_rate", "learning_rate_final", "gamma", "exploration_final_eps", "exploration_fraction",
+    "target_update_interval", "buffer_size",
+)
+
+# Options named after the highway-env reward weights they set.
+REWARD_OPTIONS = ("collision_reward", "high_speed_reward", "right_lane_reward")
+
+
+
+# ---------------------------------------------------------------- during training
+
 
 class LayoutEvalCallback(BaseCallback):
     """Scores the model on fixed layouts every `eval_freq` calls and keeps the best one.
@@ -93,7 +106,7 @@ class LayoutEvalCallback(BaseCallback):
         self.best_distance = -np.inf
 
     def _on_step(self) -> bool:
-        if self.n_calls % self.eval_freq:
+        if self.n_calls % self.eval_freq != 0:
             return True
         results = score(self.model, self.episodes, self.seed, self.eval_env)
         for name in ("mean_reward", "crash_rate", "mean_distance", "mean_speed"):
@@ -106,7 +119,7 @@ class LayoutEvalCallback(BaseCallback):
         return True
 
 
-def _copy_into_buffer(old: ReplayBuffer, new: ReplayBuffer) -> None:
+def copy_into_buffer(old: ReplayBuffer, new: ReplayBuffer) -> None:
     """Copy a saved replay buffer into one of another size, oldest steps first.
 
     Each array is (steps per env, envs, ...). If the new one is smaller, only the
@@ -114,17 +127,43 @@ def _copy_into_buffer(old: ReplayBuffer, new: ReplayBuffer) -> None:
     """
     if old.n_envs != new.n_envs:
         raise ValueError(f"Saved buffer has {old.n_envs} envs, this run has {new.n_envs}")
-    order = np.r_[old.pos : old.buffer_size, 0 : old.pos] if old.full else np.arange(old.pos)
-    order = order[-new.buffer_size :]
+
+    # The buffer is a ring: once full, `pos` is where the oldest step is.
+    # So oldest to newest is pos..end, then 0..pos.
+    if old.full:
+        oldest_first = np.r_[old.pos : old.buffer_size, 0 : old.pos]
+    else:
+        oldest_first = np.arange(old.pos)
+    kept = oldest_first[-new.buffer_size :]  # the newest ones that fit
+
     for name in ("observations", "next_observations", "actions", "rewards", "dones", "timeouts"):
-        old_array, new_array = getattr(old, name, None), getattr(new, name, None)
+        old_array = getattr(old, name, None)
+        new_array = getattr(new, name, None)
         if old_array is not None and new_array is not None:
-            new_array[: len(order)] = old_array[order]
-    new.pos = len(order) % new.buffer_size
-    new.full = len(order) == new.buffer_size
+            new_array[: len(kept)] = old_array[kept]
+    new.pos = len(kept) % new.buffer_size
+    new.full = len(kept) == new.buffer_size
 
 
-def _write_run_log(
+def linear_decay(start: float, final: float, from_progress: float):
+    """A learning rate falling in a straight line from `start` to `final` over this run.
+
+    SB3 passes the share of training left, counted from step 0 even on a resumed
+    run, so `from_progress` is that share at this run's first step.
+    """
+    def schedule(progress_remaining: float) -> float:
+        share_left = max(progress_remaining, 0.0) / from_progress
+        return final + (start - final) * share_left
+
+    schedule.start = start
+    schedule.final = final
+    return schedule
+
+
+# ---------------------------------------------------------------- logs
+
+
+def write_run_txt(
     run_dir: Path,
     model: BaseAlgorithm,
     algo: str,
@@ -136,6 +175,7 @@ def _write_run_log(
     hard_note: str | None = None,
     teacher_note: str | None = None,
 ) -> None:
+    """Write run.txt: what the run tested, its settings and its result."""
     lines = [
         f"hypothesis: {hypothesis}",
         f"change: {change}",
@@ -152,84 +192,94 @@ def _write_run_log(
         "",
         "hyperparameters:",
     ]
+
+    # A falling learning rate is a schedule function with .start and .final.
     learning_rate = model.learning_rate
-    hyperparameters = {
-        **config.ALGORITHMS[algo]["kwargs"],
-        "policy_kwargs": model.policy_kwargs,  # the network it really has, from --net-arch or a resumed model
-        "learning_rate": learning_rate.start if callable(learning_rate) else learning_rate,
-        "gamma": model.gamma,
-    }
-    if callable(learning_rate):
+    is_falling = callable(learning_rate)
+    hyperparameters = dict(config.ALGORITHMS[algo]["kwargs"])
+    hyperparameters["policy_kwargs"] = model.policy_kwargs  # the network it really has, from --net-arch or a resumed model
+    hyperparameters["learning_rate"] = learning_rate.start if is_falling else learning_rate
+    hyperparameters["gamma"] = model.gamma
+    if is_falling:
         hyperparameters["learning_rate_final"] = learning_rate.final
     if isinstance(model, DQN):
         hyperparameters["exploration_fraction"] = model.exploration_fraction
         hyperparameters["exploration_final_eps"] = model.exploration_final_eps
         hyperparameters["target_update_interval"] = model.target_update_interval
         hyperparameters["buffer_size"] = model.buffer_size
-    lines += [f"  {key}: {value}" for key, value in hyperparameters.items()]
+    for key, value in hyperparameters.items():
+        lines.append(f"  {key}: {value}")
+
     (run_dir / "run.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def add_to_run_log(run_dir: Path, results: dict, hypothesis: str, change: str) -> None:
+    """Add the run's entry to docs/RUN_LOG.md, with its conclusion left as TODO."""
+    entry = (
+        f"\n### {run_dir.relative_to(config.RUNS_FOLDER).as_posix()}\n\n"
+        f"- **Hypothesis:** {hypothesis}\n"
+        f"- **Change:** {change}\n"
+        f"- **Result:** {describe(results)} ({config.EVAL_EPISODES} episodes)\n"
+        "- **Conclusion:** TODO\n"
+    )
+    with Path(config.RUN_LOG_FILE).open("a", encoding="utf-8") as log:
+        log.write(entry)
 
 
 def move_in_logs(old: str, new: str) -> None:
     """Point the logs' paths and names for a run folder at its new place under runs/."""
+    # The old path, after "runs/", "`" or "### ", and not followed by more of a name.
+    old_path = re.compile(rf"(runs/|`|### ){re.escape(old)}\b")
     for log_file in (config.RUN_LOG_FILE, config.EXPERIMENTS_SUMMARY_FILE, config.EXPERIMENTS_ARCHIVE_FILE):
         path = Path(log_file)
         if not path.is_file():
             continue
         with path.open(encoding="utf-8", newline="") as file:  # keep its line endings
             text = file.read()
-        new_text = re.sub(rf"(runs/|`|### ){re.escape(old)}\b", rf"\g<1>{new}", text)
+        new_text = old_path.sub(rf"\g<1>{new}", text)
         if new_text != text:
             with path.open("w", encoding="utf-8", newline="") as file:
                 file.write(new_text)
 
 
-def linear_decay(start: float, final: float, from_progress: float):
-    """A learning rate falling in a straight line from `start` to `final` over this run.
-
-    SB3 passes the share of training left, counted from step 0 even on a resumed
-    run, so `from_progress` is that share at this run's first step.
-    """
-    def schedule(progress_remaining: float) -> float:
-        return final + (start - final) * max(progress_remaining, 0.0) / from_progress
-
-    schedule.start, schedule.final = start, final
-    return schedule
+# ---------------------------------------------------------------- where a run goes: chains and branches
 
 
-# Settings that put a resumed run in a different branch of its chain when they change.
-BRANCH_HYPERPARAMETERS = (
-    "learning_rate", "learning_rate_final", "gamma", "exploration_final_eps", "exploration_fraction",
-    "target_update_interval", "buffer_size",
-)
-
-
-def _starts_label(path: Path) -> str:
+def starts_label(path: Path) -> str:
     """`500k` for runs/.../<stamp>_dqn_500k-.../precrash.json, plus the file's name if not precrash.json."""
-    match = re.match(r"^\d{8}_\d{6}_[a-z]+_(\d+k)-", path.parent.name)
-    label = match.group(1) if match else re.sub(r"[^A-Za-z0-9]+", "", path.parent.name)
+    steps_in_name = re.match(r"^\d{8}_\d{6}_[a-z]+_(\d+k)-", path.parent.name)  # "20261210_183135_dqn_500k-"
+    if steps_in_name:
+        label = steps_in_name.group(1)
+    else:
+        label = re.sub(r"[^A-Za-z0-9]+", "", path.parent.name)  # letters and digits only
     stem = path.stem.removeprefix("precrash").strip("_")
-    return f"{label}-{stem}" if stem else label
+    if stem:
+        return f"{label}-{stem}"
+    return label
 
 
 def teacher_label(note: str) -> str:
     """`teach120` for a run.txt teacher line about 120 corrected crashes."""
     match = re.search(r"in (\d+) corrected crashes", note)
-    return f"teach{match.group(1)}" if match else "teach"
+    if match:
+        return f"teach{match.group(1)}"
+    return "teach"
 
 
 def run_settings(run_dir: Path) -> dict:
     """The settings a run trained with that decide its branch, read from its run.txt."""
     settings = {"env_config": {}, "starts": None, "teacher": None}
+    # "120 pre-crash starts from runs/.../precrash.json, 30% of episodes"
+    starts_line = re.compile(r"\d+ (pre-crash starts|layouts) from (.+), (\d+)% of episodes$")
     in_hyperparameters = False
     for line in (run_dir / "run.txt").read_text(encoding="utf-8").splitlines():
         if line.startswith("env_config: "):
             settings["env_config"] = ast.literal_eval(line.removeprefix("env_config: "))
         elif line.startswith("hard_layouts: "):
-            match = re.match(r"\d+ (pre-crash starts|layouts) from (.+), (\d+)% of episodes$", line.removeprefix("hard_layouts: "))
+            match = starts_line.match(line.removeprefix("hard_layouts: "))
             if match:
                 kind = "precrash" if match.group(1) == "pre-crash starts" else "hard"
-                settings["starts"] = (kind, _starts_label(Path(match.group(2))), int(match.group(3)))
+                settings["starts"] = (kind, starts_label(Path(match.group(2))), int(match.group(3)))
         elif line.startswith("teacher: ") and line != "teacher: None":
             settings["teacher"] = teacher_label(line.removeprefix("teacher: "))
         elif line == "hyperparameters:":
@@ -241,25 +291,38 @@ def run_settings(run_dir: Path) -> dict:
     return settings
 
 
-def _tag(key: str, value) -> str:
-    """A short folder-name word for one setting."""
-    formats = {
-        "learning_rate": lambda v: f"lr{v * 1e5:g}",
-        "learning_rate_final": lambda v: f"lrto{v * 1e5:g}",
-        "gamma": lambda v: f"gamma{v:g}".replace("0.", "0"),
-        "exploration_final_eps": lambda v: f"eps{v * 100:g}",
-        "exploration_fraction": lambda v: f"expfrac{v * 100:g}",
-        "target_update_interval": lambda v: f"target{v}",
-        "buffer_size": lambda v: f"buffer{v / 1000:g}k",
-        "collision_reward": lambda v: f"crash{abs(v):g}",
-        "right_lane_reward": lambda v: f"right{v:g}",
-        "high_speed_reward": lambda v: f"speed{v:g}",
-        "normalize_reward": lambda v: "norm" if v else "raw",
-        "policy_frequency": lambda v: f"{v}hz",
-        "action": lambda v: "speeds" + "-".join(f"{s:g}" for s in v.get("target_speeds", [])),
-    }
-    if key in formats:
-        return formats[key](value)
+def folder_tag(key: str, value) -> str:
+    """A short folder-name word for one setting, like `eps10` or `crash2`."""
+    if key == "learning_rate":
+        return f"lr{value * 1e5:g}"
+    if key == "learning_rate_final":
+        return f"lrto{value * 1e5:g}"
+    if key == "gamma":
+        return f"gamma{value:g}".replace("0.", "0")
+    if key == "exploration_final_eps":
+        return f"eps{value * 100:g}"
+    if key == "exploration_fraction":
+        return f"expfrac{value * 100:g}"
+    if key == "target_update_interval":
+        return f"target{value}"
+    if key == "buffer_size":
+        return f"buffer{value / 1000:g}k"
+    if key == "collision_reward":
+        return f"crash{abs(value):g}"
+    if key == "right_lane_reward":
+        return f"right{value:g}"
+    if key == "high_speed_reward":
+        return f"speed{value:g}"
+    if key == "normalize_reward":
+        return "norm" if value else "raw"
+    if key == "policy_frequency":
+        return f"{value}hz"
+    if key == "action":
+        speeds = []
+        for speed in value.get("target_speeds", []):
+            speeds.append(f"{speed:g}")
+        return "speeds" + "-".join(speeds)
+    # Anything else: the key and value, letters, digits and dots only, at most 24 long.
     return re.sub(r"[^A-Za-z0-9.]+", "", f"{key}{value}")[:24]
 
 
@@ -274,9 +337,13 @@ def branch_name(base: dict, settings: dict) -> str:
             tags.append(f"{kind}{percent}-{label}")
     if settings.get("teacher") != base.get("teacher"):
         tags.append(settings.get("teacher") or "noteacher")
-    tags += [_tag(key, settings.get(key)) for key in BRANCH_HYPERPARAMETERS if settings.get(key) != base.get(key)]
-    old, new = base["env_config"], settings["env_config"]
-    tags += [_tag(key, new.get(key)) for key in sorted(set(old) | set(new)) if old.get(key) != new.get(key)]
+    for key in BRANCH_HYPERPARAMETERS:
+        if settings.get(key) != base.get(key):
+            tags.append(folder_tag(key, settings.get(key)))
+    old_env, new_env = base["env_config"], settings["env_config"]
+    for key in sorted(set(old_env) | set(new_env)):
+        if old_env.get(key) != new_env.get(key):
+            tags.append(folder_tag(key, new_env.get(key)))
     return "-".join(tags) or "base"
 
 
@@ -286,14 +353,38 @@ def chain_base(chain: Path) -> dict:
     Only base/ counts when it exists: a branch resumed from an early checkpoint can
     end on fewer steps than the base run it came from.
     """
+    search_in = chain / "base" if (chain / "base").is_dir() else chain
     runs = []
-    for run_txt in (chain / "base" if (chain / "base").is_dir() else chain).rglob("run.txt"):
-        steps = re.search(r"^total_steps: (\d+)$", run_txt.read_text(encoding="utf-8"), re.M)
-        runs.append((int(steps.group(1)) if steps else 0, run_txt.parent))
-    return run_settings(min(runs)[1])
+    for run_txt in search_in.rglob("run.txt"):
+        found = re.search(r"^total_steps: (\d+)$", run_txt.read_text(encoding="utf-8"), re.M)
+        steps = int(found.group(1)) if found else 0
+        runs.append((steps, run_txt.parent))
+    fewest_steps = min(runs)  # ties go to the first path in sort order
+    return run_settings(fewest_steps[1])
 
 
-def _run_folder(resume: Path | None, settings: dict | None = None) -> tuple[Path, Path | None]:
+def run_folder_of(resume: Path) -> Path:
+    """The run folder a saved .zip belongs to: its own, or the one above checkpoints/."""
+    if resume.parent.name == "checkpoints":
+        return resume.parent.parent
+    return resume.parent
+
+
+def move_into_new_chain(source: Path, resume: Path) -> tuple[Path, Path]:
+    """Move a run not in a chain yet into a new chain folder's base/. Returns the chain and the moved resume file."""
+    runs = Path(config.RUNS_FOLDER)
+    # 20261106_142353_dqn_120k-default-seed2 -> default-seed2_chain
+    label = re.sub(r"^\d{8}_\d{6}_[a-z]+_(\d+k-)?", "", source.name)
+    chain = source.parent / f"{label}_chain"
+    moved = chain / "base" / source.name
+    moved.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(source), str(moved))
+    print(f"Moved {source} into {moved.parent}")
+    move_in_logs(source.relative_to(runs).as_posix(), moved.relative_to(runs).as_posix())
+    return chain, moved / resume.relative_to(source)
+
+
+def choose_run_folder(resume: Path | None, settings: dict | None = None) -> tuple[Path, Path | None]:
     """Where a new run goes, and the resume file's path after any move.
 
     Runs sit in a folder per env and reward, runs/<env>/<reward group>/, so the reward curves in
@@ -303,38 +394,114 @@ def _run_folder(resume: Path | None, settings: dict | None = None) -> tuple[Path
     folder's base/, and the logs follow. Chains made before branches are flat:
     a run continuing one of those goes next to it.
     """
-    runs = Path(config.RUNS_FOLDER)
     if resume is None:
-        return runs / config.reward_group(config.ENV_CONFIG), None
-    source = resume.parent.parent if resume.parent.name == "checkpoints" else resume.parent
+        return Path(config.RUNS_FOLDER) / config.reward_group(config.ENV_CONFIG), None
+
+    source = run_folder_of(resume)
     if source.parent.name.endswith("_chain"):  # a flat chain from before branches
         return source.parent, resume
     if source.parent.parent.name.endswith("_chain"):  # chain/<branch>/<run>
         chain = source.parent.parent
     else:
-        # 20261106_142353_dqn_120k-default-seed2 -> default-seed2_chain
-        label = re.sub(r"^\d{8}_\d{6}_[a-z]+_(\d+k-)?", "", source.name)
-        chain = source.parent / f"{label}_chain"
-        moved = chain / "base" / source.name
-        moved.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(source), str(moved))
-        print(f"Moved {source} into {moved.parent}")
-        move_in_logs(source.relative_to(runs).as_posix(), moved.relative_to(runs).as_posix())
-        resume = moved / resume.relative_to(source)
-    branch = branch_name(chain_base(chain), settings) if settings else resume.parent.parent.name
+        chain, resume = move_into_new_chain(source, resume)
+
+    if settings:
+        branch = branch_name(chain_base(chain), settings)
+    else:
+        branch = resume.parent.parent.name
     return chain / branch, resume
 
 
-def _add_experiment(run_dir: Path, results: dict, hypothesis: str, change: str) -> None:
-    entry = (
-        f"\n### {run_dir.relative_to(config.RUNS_FOLDER).as_posix()}\n\n"
-        f"- **Hypothesis:** {hypothesis}\n"
-        f"- **Change:** {change}\n"
-        f"- **Result:** {describe(results)} ({config.EVAL_EPISODES} episodes)\n"
-        "- **Conclusion:** TODO\n"
-    )
-    with Path(config.RUN_LOG_FILE).open("a", encoding="utf-8") as log:
-        log.write(entry)
+def settings_for_branch(
+    resume: Path, chosen: dict, precrash: Path | None, hard_layouts: Path | None, hard_fraction: float
+) -> dict:
+    """The settings this resumed run will train with, to pick its branch folder.
+
+    They start from the run it continues; options given now replace them.
+    """
+    settings = run_settings(run_folder_of(resume))
+    settings["env_config"] = dict(config.ENV_CONFIG)
+    if "learning_rate_final" in settings:  # a decayed parent: carry on at its final rate
+        settings["learning_rate"] = settings.pop("learning_rate_final")
+    for key, value in chosen.items():
+        if value is not None:
+            settings[key] = value
+
+    starts_file = precrash or hard_layouts
+    if starts_file:
+        kind = "precrash" if precrash else "hard"
+        settings["starts"] = (kind, starts_label(starts_file), round(hard_fraction * 100))
+    else:
+        settings["starts"] = None
+    return settings
+
+
+# ---------------------------------------------------------------- making the model
+
+
+def model_overrides(learning_rate, net_arch, dqn_options: dict) -> dict:
+    """The model settings this run changes from config.py's."""
+    overrides = {}
+    if learning_rate:
+        overrides["learning_rate"] = learning_rate
+    for key, value in dqn_options.items():
+        if value is not None:
+            overrides[key] = value
+    if net_arch is not None:
+        overrides["policy_kwargs"] = dict(net_arch=net_arch)
+    return overrides
+
+
+def load_for_resume(algo: str, resume: Path, env, seed, overrides: dict, buffer_size) -> BaseAlgorithm:
+    """Load a saved model to keep training, with its replay buffer when there is one."""
+    model = MODELS[algo].load(resume, env=env, device="cpu", custom_objects=overrides)
+    model.set_random_seed(seed)
+    buffer = resume.parent / "replay_buffer.pkl"
+    if resume.name == "model.zip" and buffer.is_file():
+        if buffer_size is None:
+            model.load_replay_buffer(buffer)
+        else:  # a different size: copy the steps across
+            copy_into_buffer(load_from_pkl(buffer), model.replay_buffer)
+        print(f"Loaded {buffer}: {model.replay_buffer.size() * config.N_ENVS} steps")
+    return model
+
+
+def set_learning_rate(model, learning_rate, learning_rate_final, timesteps, resumed: bool) -> None:
+    """Fix the learning rate: carry on from a decayed parent, or fall over this run."""
+    if callable(model.learning_rate) and learning_rate_final is None:  # a decayed parent
+        model.learning_rate = learning_rate or model.learning_rate.final
+        model._setup_lr_schedule()
+    if learning_rate_final is not None:
+        if callable(model.learning_rate):
+            start_rate = model.learning_rate.final
+        else:
+            start_rate = model.learning_rate
+        from_progress = timesteps / (model.num_timesteps + timesteps) if resumed else 1.0
+        model.learning_rate = linear_decay(learning_rate or start_rate, learning_rate_final, from_progress)
+        model._setup_lr_schedule()
+        print(f"Learning rate falls from {model.learning_rate.start:g} to {learning_rate_final:g} over this run")
+
+
+def make_callbacks(algo_settings: dict, algo: str, eval_env, run_dir: Path) -> list:
+    """Save checkpoints, and score the model now and then to keep the best one.
+
+    These count calls, and each call is one step of every env.
+    """
+    checkpoint_calls = max(algo_settings["checkpoint_steps"] // config.N_ENVS, 1)
+    eval_calls = max(algo_settings["eval_steps"] * config.decisions_per_second() // config.N_ENVS, 1)
+    return [
+        CheckpointCallback(save_freq=checkpoint_calls, save_path=str(run_dir / "checkpoints"), name_prefix=algo),
+        LayoutEvalCallback(
+            eval_env,
+            episodes=config.TRAIN_EVAL_EPISODES,
+            seed=config.TRAIN_EVAL_SEED,
+            eval_freq=eval_calls,
+            best_path=run_dir,
+        ),
+    ]
+
+
+# ---------------------------------------------------------------- one run, start to finish
 
 
 def train(
@@ -362,112 +529,71 @@ def train(
     margin_weight: float = 1.0,
     net_arch: list[int] | None = None,
 ) -> Path:
-    settings = config.ALGORITHMS[algo]
+    algo_settings = config.ALGORITHMS[algo]
+    timesteps = timesteps or algo_settings["timesteps"]
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    settings_now = None
+    dqn_options = dict(
+        gamma=gamma, exploration_fraction=exploration_fraction, exploration_final_eps=exploration_final_eps,
+        target_update_interval=target_update_interval, buffer_size=buffer_size,
+    )
+
+    # 1. The settings that pick a resumed run's branch folder.
+    branch_settings = None
     if resume:
-        source = resume.parent.parent if resume.parent.name == "checkpoints" else resume.parent
-        settings_now = run_settings(source)
-        settings_now["env_config"] = dict(config.ENV_CONFIG)
-        if "learning_rate_final" in settings_now:  # a decayed parent: carry on at its final rate
-            settings_now["learning_rate"] = settings_now.pop("learning_rate_final")
-        chosen = {
-            "learning_rate": learning_rate, "gamma": gamma, "exploration_final_eps": exploration_final_eps,
-            "exploration_fraction": exploration_fraction, "target_update_interval": target_update_interval,
-            "buffer_size": buffer_size, "learning_rate_final": learning_rate_final,
-        }
-        settings_now.update({key: value for key, value in chosen.items() if value is not None})
-        starts_file = precrash or hard_layouts
-        settings_now["starts"] = (
-            ("precrash" if precrash else "hard", _starts_label(starts_file), round(hard_fraction * 100))
-            if starts_file else None
-        )
+        chosen = dict(learning_rate=learning_rate, learning_rate_final=learning_rate_final, **dqn_options)
+        branch_settings = settings_for_branch(resume, chosen, precrash, hard_layouts, hard_fraction)
+
+    # 2. Corrected crashes to learn from, if any.
     teacher_note = None
     if corrections:
         demos = load_corrections(corrections)
         n_crashes = len(json.loads(corrections.read_text(encoding="utf-8"))["corrections"])
         teacher_note = (f"{len(demos['actions'])} decisions in {n_crashes} corrected crashes from {corrections.as_posix()}, "
                         f"{demo_batch} a batch, margin {margin:g}, weight {margin_weight:g}")
-    if settings_now is not None:
-        settings_now["teacher"] = teacher_label(teacher_note) if teacher_note else None
-    folder, resume = _run_folder(resume, settings_now)
+    if branch_settings is not None:
+        branch_settings["teacher"] = teacher_label(teacher_note) if teacher_note else None
+
+    # 3. The run folder.
+    folder, resume = choose_run_folder(resume, branch_settings)
     run_dir = folder / f"{stamp}_{algo}_{name}"
     run_dir.mkdir(parents=True)
     write_about(run_dir, change, hypothesis, more="Training; the result is added when it ends.")
     print(f"Run folder: {run_dir}")
 
-    hard = json.loads(hard_layouts.read_text(encoding="utf-8")) if hard_layouts else None
+    # 4. The envs, with hard starts mixed in if asked.
+    hard = None
+    if hard_layouts:
+        hard = json.loads(hard_layouts.read_text(encoding="utf-8"))
     if precrash:  # only the training share: the held-out starts are for testing
-        hard = with_snapshots(json.loads(precrash.read_text(encoding="utf-8"))["train"], precrash)
+        train_starts = json.loads(precrash.read_text(encoding="utf-8"))["train"]
+        hard = with_snapshots(train_starts, precrash)
     env = make_envs(seed, hard, hard_fraction)
     if hard:
         kind = "pre-crash starts" if precrash else "hard layouts"
         print(f"{hard_fraction:.0%} of training episodes start from {len(hard)} {kind} in {precrash or hard_layouts}")
     eval_env = make_eval_envs()
-    overrides = {"learning_rate": learning_rate} if learning_rate else {}
-    if gamma is not None:
-        overrides["gamma"] = gamma
-    if exploration_fraction is not None:
-        overrides["exploration_fraction"] = exploration_fraction
-    if exploration_final_eps is not None:
-        overrides["exploration_final_eps"] = exploration_final_eps
-    if target_update_interval is not None:
-        overrides["target_update_interval"] = target_update_interval
-    if buffer_size is not None:
-        overrides["buffer_size"] = buffer_size
-    if net_arch is not None:
-        overrides["policy_kwargs"] = dict(net_arch=net_arch)
+
+    # 5. The model: new, or loaded to carry on.
+    overrides = model_overrides(learning_rate, net_arch, dqn_options)
     if resume:
-        model = MODELS[algo].load(resume, env=env, device="cpu", custom_objects=overrides)
-        model.set_random_seed(seed)
-        buffer = resume.parent / "replay_buffer.pkl"
-        if resume.name == "model.zip" and buffer.is_file():
-            if buffer_size is None:
-                model.load_replay_buffer(buffer)
-            else:
-                _copy_into_buffer(load_from_pkl(buffer), model.replay_buffer)
-            print(f"Loaded {buffer}: {model.replay_buffer.size() * config.N_ENVS} steps")
+        model = load_for_resume(algo, resume, env, seed, overrides, buffer_size)
         change = f"{change} (resumed from {resume.as_posix()})"
     else:
-        model = MODELS[algo](env=env, device="cpu", seed=seed, **{**settings["kwargs"], **overrides})
-    if callable(model.learning_rate) and learning_rate_final is None:  # a decayed parent
-        model.learning_rate = learning_rate or model.learning_rate.final
-        model._setup_lr_schedule()
-    if learning_rate_final is not None:
-        steps = timesteps or settings["timesteps"]
-        start_rate = model.learning_rate.final if callable(model.learning_rate) else model.learning_rate
-        from_progress = steps / (model.num_timesteps + steps) if resume else 1.0
-        model.learning_rate = linear_decay(learning_rate or start_rate, learning_rate_final, from_progress)
-        model._setup_lr_schedule()
-        print(f"Learning rate falls from {model.learning_rate.start:g} to {learning_rate_final:g} over this run")
+        model = MODELS[algo](env=env, device="cpu", seed=seed, **{**algo_settings["kwargs"], **overrides})
+    set_learning_rate(model, learning_rate, learning_rate_final, timesteps, resumed=resume is not None)
     if corrections:  # the same DQN, plus the margin loss on the corrections (see demos.py)
         model.__class__ = DemoDQN
         model.set_demos(demos, demo_batch, margin, margin_weight)
         print(f"Teacher: {teacher_note}")
     model.set_logger(configure(str(run_dir / "tb"), ["stdout", "tensorboard"]))
 
-    # These count calls, and each call is one step of every env.
-    callbacks = [
-        CheckpointCallback(
-            save_freq=max(settings["checkpoint_steps"] // config.N_ENVS, 1),
-            save_path=str(run_dir / "checkpoints"),
-            name_prefix=algo,
-        ),
-        LayoutEvalCallback(
-            eval_env,
-            episodes=config.TRAIN_EVAL_EPISODES,
-            seed=config.TRAIN_EVAL_SEED,
-            eval_freq=max(settings["eval_steps"] * config.decisions_per_second() // config.N_ENVS, 1),
-            best_path=run_dir,
-        ),
-    ]
-
+    # 6. Train.
     start = datetime.now()
     try:
         model.learn(
-            total_timesteps=timesteps or settings["timesteps"],
-            callback=callbacks,
-            log_interval=settings["log_interval"],
+            total_timesteps=timesteps,
+            callback=make_callbacks(algo_settings, algo, eval_env, run_dir),
+            log_interval=algo_settings["log_interval"],
             reset_num_timesteps=resume is None,
         )
     except KeyboardInterrupt:
@@ -480,29 +606,30 @@ def train(
     env.close()
     eval_env.close()
 
+    # 7. Score the best model, film some episodes, and write the logs.
     print(f"Final eval over {config.EVAL_EPISODES} episodes...")
     best = load_best(run_dir)
     results = score(best)
     print(describe(results))
-    chosen = episodes_to_record(results["episodes"], record)
-    if chosen:
+    chosen_episodes = episodes_to_record(results["episodes"], record)
+    if chosen_episodes:
         from rl.record_video import record_episodes  # draws frames, so only loaded when needed
 
-        record_episodes(run_dir, best, chosen)
+        record_episodes(run_dir, best, chosen_episodes)
+
     hard_note = None
     if hard:
         kind = "pre-crash starts" if precrash else "layouts"
         hard_note = f"{len(hard)} {kind} from {(precrash or hard_layouts).as_posix()}, {hard_fraction:.0%} of episodes"
-    _write_run_log(run_dir, model, algo, seconds, results, hypothesis, change, seed, hard_note, teacher_note)
-    _add_experiment(run_dir, results, hypothesis, change)
+    write_run_txt(run_dir, model, algo, seconds, results, hypothesis, change, seed, hard_note, teacher_note)
+    add_to_run_log(run_dir, results, hypothesis, change)
     about_from_log(run_dir)
     describe_folders()  # its group, chain and branch folders
     print(f"Saved models to {run_dir}")
     return run_dir
 
 
-# Options named after the highway-env reward weights they set.
-REWARD_OPTIONS = ("collision_reward", "high_speed_reward", "right_lane_reward")
+# ---------------------------------------------------------------- the command line
 
 
 def env_config_from_args(args: argparse.Namespace, parent: dict | None = None) -> dict:
@@ -511,8 +638,10 @@ def env_config_from_args(args: argparse.Namespace, parent: dict | None = None) -
     its reward unless an option changes it."""
     if args.default_reward:
         env_config = {"duration": config.EPISODE_SECONDS}
+    elif parent is not None:
+        env_config = dict(parent)
     else:
-        env_config = dict(parent if parent is not None else config.ENV_CONFIG)
+        env_config = dict(config.ENV_CONFIG)
     for name in REWARD_OPTIONS:
         value = getattr(args, name)
         if value is not None:
@@ -526,7 +655,7 @@ def env_config_from_args(args: argparse.Namespace, parent: dict | None = None) -
     return env_config
 
 
-if __name__ == "__main__":
+def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -611,28 +740,29 @@ if __name__ == "__main__":
     parser.add_argument("--name", required=True, help="Short label for the folder, like penalty10.")
     parser.add_argument("--hypothesis", required=True, help="What this run should show.")
     parser.add_argument("--change", required=True, help="What differs from the run it builds on.")
-    args = parser.parse_args()
-    algo = args.algo
-    parent_env_config = None
-    if args.resume:
-        if not args.resume.is_file():
-            parser.error(f"--resume file not found: {args.resume}")
-        source = args.resume.parent
-        source = source.parent if source.name == "checkpoints" else source
-        algo = run_algo(source)
-        if trained_env_id(source) != config.ENV_ID:
-            parser.error(f"{args.resume} trained on {trained_env_id(source)}, but config.py uses {config.ENV_ID}")
-        parent_env_config = trained_reward(source)
-    config.ENV_CONFIG = env_config_from_args(args, parent_env_config)
-    if parent_env_config is not None:
-        changed = {
-            key: (parent_env_config.get(key), config.ENV_CONFIG.get(key))
-            for key in set(parent_env_config) | set(config.ENV_CONFIG)
-            if parent_env_config.get(key) != config.ENV_CONFIG.get(key)
-        }
-        print(f"Env settings changed from the resumed run: {changed}" if changed else "Env settings kept from the resumed run")
+    return parser
+
+
+def print_env_changes(parent: dict, now: dict) -> None:
+    """Say which env settings a resumed run changes from the run it continues."""
+    changed = {}
+    for key in set(parent) | set(now):
+        if parent.get(key) != now.get(key):
+            changed[key] = (parent.get(key), now.get(key))
+    if changed:
+        print(f"Env settings changed from the resumed run: {changed}")
+    else:
+        print("Env settings kept from the resumed run")
+
+
+def check_options(parser, args, algo: str) -> None:
+    """Refuse options that don't go together."""
     dqn_only = (args.exploration_fraction, args.exploration_final_eps, args.target_update_interval, args.buffer_size)
-    if algo != "dqn" and any(option is not None for option in dqn_only):
+    uses_dqn_only = False
+    for option in dqn_only:
+        if option is not None:
+            uses_dqn_only = True
+    if algo != "dqn" and uses_dqn_only:
         parser.error("--exploration-fraction, --exploration-final-eps, --target-update-interval and "
                      "--buffer-size only apply to DQN")
     if args.net_arch and (algo != "dqn" or args.resume):
@@ -641,10 +771,50 @@ if __name__ == "__main__":
         parser.error("--corrections only applies to DQN")
     if args.hard_layouts and args.precrash:
         parser.error("use --hard-layouts or --precrash, not both")
+
+
+def main() -> None:
+    parser = make_parser()
+    args = parser.parse_args()
+
+    # A resumed run takes its algorithm and env settings from the run it continues.
+    algo = args.algo
+    parent_env_config = None
+    if args.resume:
+        if not args.resume.is_file():
+            parser.error(f"--resume file not found: {args.resume}")
+        source = run_folder_of(args.resume)
+        algo = run_algo(source)
+        if trained_env_id(source) != config.ENV_ID:
+            parser.error(f"{args.resume} trained on {trained_env_id(source)}, but config.py uses {config.ENV_ID}")
+        parent_env_config = trained_reward(source)
+    config.ENV_CONFIG = env_config_from_args(args, parent_env_config)
+    if parent_env_config is not None:
+        print_env_changes(parent_env_config, config.ENV_CONFIG)
+
+    check_options(parser, args, algo)
     train(
-        algo, args.timesteps, args.name, args.hypothesis, args.change, args.learning_rate,
-        args.resume, args.seed, args.gamma, args.exploration_fraction, args.target_update_interval,
-        args.buffer_size, args.record, args.hard_layouts, args.hard_fraction, args.precrash,
-        args.exploration_final_eps, args.learning_rate_final, args.corrections, args.demo_batch, args.margin,
-        args.margin_weight, net_arch=args.net_arch,
+        algo, args.timesteps, args.name, args.hypothesis, args.change,
+        learning_rate=args.learning_rate,
+        resume=args.resume,
+        seed=args.seed,
+        gamma=args.gamma,
+        exploration_fraction=args.exploration_fraction,
+        target_update_interval=args.target_update_interval,
+        buffer_size=args.buffer_size,
+        record=args.record,
+        hard_layouts=args.hard_layouts,
+        hard_fraction=args.hard_fraction,
+        precrash=args.precrash,
+        exploration_final_eps=args.exploration_final_eps,
+        learning_rate_final=args.learning_rate_final,
+        corrections=args.corrections,
+        demo_batch=args.demo_batch,
+        margin=args.margin,
+        margin_weight=args.margin_weight,
+        net_arch=args.net_arch,
     )
+
+
+if __name__ == "__main__":
+    main()
