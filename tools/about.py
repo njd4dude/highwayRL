@@ -204,6 +204,8 @@ def setting_in_words(key: str, value) -> str:
             return f"trained on corrected crashes ({value})"
         return "no corrected crashes"
     if value is None:
+        if key == "learning_rate_final":
+            return "a steady learning rate"
         return f"{key} {value}"
 
     if key == "learning_rate":

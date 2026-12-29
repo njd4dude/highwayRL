@@ -293,6 +293,12 @@ def run_settings(run_dir: Path) -> dict:
 
 def folder_tag(key: str, value) -> str:
     """A short folder-name word for one setting, like `eps10` or `crash2`."""
+    # A setting the base had and this run doesn't. The usual one: a run resumed
+    # from a falling learning rate carries on at a steady one, so it has no final rate.
+    if value is None:
+        if key == "learning_rate_final":
+            return "lrsteady"
+        return f"no{re.sub(r'[^A-Za-z0-9]+', '', key)}"[:24]
     if key == "learning_rate":
         return f"lr{value * 1e5:g}"
     if key == "learning_rate_final":
