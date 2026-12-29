@@ -1,0 +1,103 @@
+diff --git a/stack/planner.py b/stack/planner.py
+index f83df9a..5d2c6cd 100644
+--- a/stack/planner.py
++++ b/stack/planner.py
+@@ -36,7 +36,10 @@ Options (all off unless you ask for them):
+   --brake-if-stuck  If every move comes too close, brake.
+   --room R          Prefer R metres of space, bumper to bumper, to any path in our lane:
+                     each second with less costs --room-weight metres of distance per metre short.
+-  --room-prob       For --room, count each guessed path by its chance, so unlikely paths cost little.
++  --room-prob       For --room, count each guessed path by its chance, so unlikely paths cost little
++                    (also for --near).
++  --near N          Near misses cost something: coming within N metres along (--near-side across)
++                    of the too-close box costs up to --near-weight metres a second.
+   --wall-prob P     Plans only need to stay clear of paths at least P likely (and each car's
+                     likeliest). The braking check still counts every path.
+   --drift D         A guessed path drifting more than D metres sideways also gets a copy that
+@@ -386,6 +389,43 @@ def room_shortfall(my_position, paths: np.ndarray, frame: int, room: float, marg
+     return float(shortfall_per_car.max())
+ 
+ 
++def near_miss(my_position, paths: np.ndarray, frame: int, args, weights=None) -> float:
++    """For --near: how deep we are, 0 to 1, in the zone just outside the too-close box of the worst car.
++
++    The too-close box reaches CAR_LENGTH + margin_x along the road and CAR_WIDTH + margin_y across.
++    The near zone reaches --near metres farther along and --near-side metres farther across.
++    Depth is 1 at the box's edge and 0 at the zone's outer edge, the smaller of the two directions.
++    With weights (path_car, path_chance), each path's depth is multiplied by its chance, the results
++    are added up for each car, and the worst car counts. Without them, the deepest path counts in full.
++
++    Plain version without weights (same answer, slower):
++        worst = 0
++        for path in paths:
++            other_x, other_y = path[frame]
++            depth_along = (box_x + near_x - abs(other_x - my_x)) / near_x
++            depth_across = (box_y + near_y - abs(other_y - my_y)) / near_y
++            worst = max(worst, clip(min(depth_along, depth_across), 0, 1))
++        return worst
++    """
++    my_x, my_y = my_position
++    near_x = args.near
++    near_y = option(args, "near_side", 1.0)
++    box_x = CAR_LENGTH + args.margin_x
++    box_y = CAR_WIDTH + args.margin_y
++
++    depth_along = (box_x + near_x - abs(paths[:, frame, 0] - my_x)) / near_x
++    depth_across = (box_y + near_y - abs(paths[:, frame, 1] - my_y)) / near_y
++    depth = np.clip(np.minimum(depth_along, depth_across), 0, 1)
++    if not depth.any():
++        return 0.0
++    if weights is None:
++        return float(depth.max())
++
++    path_car, path_chance = weights
++    depth_per_car = np.bincount(path_car, weights=depth * path_chance)  # added up for each car
++    return float(depth_per_car.max())
++
++
+ def try_move(ego: Ego, paths: np.ndarray, move: int, start_frame: int, args, weights=None, walls=None):
+     """Drive one move for one second, from where our car is now.
+ 
+@@ -397,8 +437,9 @@ def try_move(ego: Ego, paths: np.ndarray, move: int, start_frame: int, args, wei
+     frames = frames_per_decision()
+     start_x = ego.car.position[0]
+     room = option(args, "room", 0.0)
++    near = option(args, "near", 0.0)
+     must_avoid = paths if walls is None else walls
+-    room_cost = 0.0
++    room_cost = 0.0  # the --room cost and the --near cost, in metres
+ 
+     for step, position in enumerate(ego.drive(move, frames)):
+         frame = start_frame + step
+@@ -407,6 +448,8 @@ def try_move(ego: Ego, paths: np.ndarray, move: int, start_frame: int, args, wei
+         if room and frame < paths.shape[1]:
+             shortfall = room_shortfall(position, paths, frame, room, args.margin_y, weights)
+             room_cost += args.room_weight * shortfall / frames
++        if near and frame < paths.shape[1]:
++            room_cost += args.near_weight * near_miss(position, paths, frame, args, weights) / frames
+ 
+     return ego.car.position[0] - start_x - room_cost, None
+ 
+@@ -608,6 +651,8 @@ def run_folder_name(args, speeds: str) -> str:
+         name += f"_room{args.room:g}w{args.room_weight:g}"
+     if args.room_prob:
+         name += "prob"
++    if args.near:
++        name += f"_near{args.near:g}s{args.near_side:g}w{args.near_weight:g}"
+     if args.brake_ahead:
+         name += f"_brakeahead{args.brake_ahead:g}"
+     if args.brake_if_stuck:
+@@ -644,6 +689,13 @@ def parse_args():
+     parser.add_argument("--room-prob", action="store_true",
+                         help="Weight the --room cost by each path's probability (summed per car) instead of counting "
+                              "the nearest path in full, so unlikely paths cost little.")
++    parser.add_argument("--near", type=float, default=0.0,
++                        help="Metres past the too-close box along the road that still count as a near miss: each second "
++                             "in that zone costs up to --near-weight metres of distance, more the deeper in (0: off).")
++    parser.add_argument("--near-side", type=float, default=1.0, help="For --near: the zone's metres across the road.")
++    parser.add_argument("--near-weight", type=float, default=10.0,
++                        help="For --near: metres of distance a second at the box's edge costs (weighted by the path's "
++                             "chance with --room-prob).")
+     parser.add_argument("--brake-ahead", type=float, default=0.0,
+                         help="With --keep-brake: the braking check must also stay clear if each car ahead brakes "
+                              "this hard (m/s^2; the simulator's cars can brake at most 6) from now on.")

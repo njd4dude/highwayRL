@@ -1,0 +1,103 @@
+diff --git a/stack/planner.py b/stack/planner.py
+index f83df9a..fbfb3a8 100644
+--- a/stack/planner.py
++++ b/stack/planner.py
+@@ -37,6 +37,8 @@ Options (all off unless you ask for them):
+   --room R          Prefer R metres of space, bumper to bumper, to any path in our lane:
+                     each second with less costs --room-weight metres of distance per metre short.
+   --room-prob       For --room, count each guessed path by its chance, so unlikely paths cost little.
++  --lane-speed W    At a plan's end, credit W metres times the speed the lane allows (the slowest
++                    likely car ahead within 60 m) over 30 m/s, so passes that pay off later can win.
+   --wall-prob P     Plans only need to stay clear of paths at least P likely (and each car's
+                     likeliest). The braking check still counts every path.
+   --drift D         A guessed path drifting more than D metres sideways also gets a copy that
+@@ -386,6 +388,42 @@ def room_shortfall(my_position, paths: np.ndarray, frame: int, room: float, marg
+     return float(shortfall_per_car.max())
+ 
+ 
++LANE_SPEED_LOOK = 60.0  # metres ahead, bumper to bumper, that --lane-speed looks for a car
++LANE_SPEED_MIN_CHANCE = 0.1  # guesses less likely than this don't slow a lane down
++OPEN_LANE_SPEED = 30.0  # m/s an open lane is worth: our top target speed
++
++
++def lane_speed(my_position, paths: np.ndarray, frame: int, args, weights=None) -> float:
++    """For --lane-speed: how fast the lane we're in lets us go, in m/s, judged at `frame`.
++
++    The slowest likely guessed car ahead in our lane within LANE_SPEED_LOOK metres sets it;
++    with none, the lane is open (OPEN_LANE_SPEED). A car's speed is how far its path moves
++    from this frame to the next. Braking doesn't change it, so it can't reward hanging back.
++
++    Plain version:
++        slowest = OPEN_LANE_SPEED
++        for each path with chance >= LANE_SPEED_MIN_CHANCE:
++            if it's in our lane and 0 <= its bumper gap ahead < LANE_SPEED_LOOK:
++                slowest = min(slowest, its speed)
++        return slowest
++    """
++    if frame + 1 >= paths.shape[1]:
++        return OPEN_LANE_SPEED  # no guesses this far ahead
++    my_x, my_y = my_position
++    others_x = paths[:, frame, 0]
++    in_our_lane = abs(paths[:, frame, 1] - my_y) < CAR_WIDTH + args.margin_y
++    bumper_gap = others_x - my_x - CAR_LENGTH
++    ahead = in_our_lane & (bumper_gap >= 0) & (bumper_gap < LANE_SPEED_LOOK)
++    if weights is not None:
++        _path_car, path_chance = weights
++        ahead &= path_chance >= LANE_SPEED_MIN_CHANCE
++    if not ahead.any():
++        return OPEN_LANE_SPEED
++    frames_per_second = frames_per_decision() * config.decisions_per_second()
++    speeds = (paths[ahead, frame + 1, 0] - others_x[ahead]) * frames_per_second
++    return float(min(OPEN_LANE_SPEED, speeds.min()))
++
++
+ def try_move(ego: Ego, paths: np.ndarray, move: int, start_frame: int, args, weights=None, walls=None):
+     """Drive one move for one second, from where our car is now.
+ 
+@@ -525,14 +563,20 @@ def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args
+                 score = later_score + metres
+             else:  # the rest comes too close: keep its "how late" score as it is
+                 score = later_score
+-        elif args.tail:
+-            tail_metres, tail_too_close = check_tail(ego, paths, ego.save(), frame + frames, args, weights, walls)
+-            if tail_too_close is None:
+-                score = metres + tail_metres
+-            else:
+-                score = score_too_close(tail_too_close, metres)
+         else:
+-            score = metres
++            # The plan's last move. With --lane-speed, credit the lane it ends in for the speed it allows.
++            lane_value = 0.0
++            if option(args, "lane_speed", 0.0):
++                lane_value = args.lane_speed * lane_speed(ego.car.position, paths, frame + frames, args,
++                                                          weights) / OPEN_LANE_SPEED
++            if args.tail:
++                tail_metres, tail_too_close = check_tail(ego, paths, ego.save(), frame + frames, args, weights, walls)
++                if tail_too_close is None:
++                    score = metres + tail_metres + lane_value
++                else:
++                    score = score_too_close(tail_too_close, metres)
++            else:
++                score = metres + lane_value
+ 
+         if braking_fails and score > TOO_CLOSE_SCORE / 2:
+             score -= NO_BRAKE_PENALTY
+@@ -608,6 +652,8 @@ def run_folder_name(args, speeds: str) -> str:
+         name += f"_room{args.room:g}w{args.room_weight:g}"
+     if args.room_prob:
+         name += "prob"
++    if option(args, "lane_speed", 0.0):
++        name += f"_lanespeed{args.lane_speed:g}"
+     if args.brake_ahead:
+         name += f"_brakeahead{args.brake_ahead:g}"
+     if args.brake_if_stuck:
+@@ -644,6 +690,9 @@ def parse_args():
+     parser.add_argument("--room-prob", action="store_true",
+                         help="Weight the --room cost by each path's probability (summed per car) instead of counting "
+                              "the nearest path in full, so unlikely paths cost little.")
++    parser.add_argument("--lane-speed", type=float, default=0.0,
++                        help="End-of-plan credit: this many metres times (the speed the lane we end in allows / 30 m/s), "
++                             "from the slowest likely car ahead within 60 m, so passes that pay off later can win (0: off).")
+     parser.add_argument("--brake-ahead", type=float, default=0.0,
+                         help="With --keep-brake: the braking check must also stay clear if each car ahead brakes "
+                              "this hard (m/s^2; the simulator's cars can brake at most 6) from now on.")

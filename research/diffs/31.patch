@@ -1,0 +1,87 @@
+diff --git a/stack/plan_viewer.py b/stack/plan_viewer.py
+index 1ea48ab..0db865d 100644
+--- a/stack/plan_viewer.py
++++ b/stack/plan_viewer.py
+@@ -486,7 +486,7 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
+         history = pp.snapshot(sim)
+         ego = pp.Ego(sim)
+         weights = (cars, probs) if getattr(args, "room_prob", False) else None
+-        hard = pp.braking_paths(sim, paths, cars, args.brake_ahead) if getattr(args, "brake_ahead", 0) else None
++        hard = pp.braking_paths(sim, paths, cars, args.brake_ahead, getattr(args, "brake_ahead_side", None), args.margin_y) if getattr(args, "brake_ahead", 0) else None
+         value, moves = pp.plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard,
+                                pp.wall_paths(paths, probs, likely, args))
+         assert moves[0] == recorded, f"layout {layout} decision {step + 1}: planned {moves[0]}, recorded {recorded}"
+diff --git a/stack/planner.py b/stack/planner.py
+index f83df9a..6969879 100644
+--- a/stack/planner.py
++++ b/stack/planner.py
+@@ -31,6 +31,7 @@ Options (all off unless you ask for them):
+                     that passes (but above any move that comes too close).
+   --brake-ahead A   The braking check must also stay clear if each car ahead brakes at
+                     A m/s^2 from now (the simulator's cars can brake at most 6).
++  --brake-ahead-side S  With --brake-ahead, cars ahead not in our lane right now brake at S instead.
+   --brake-rank      Among moves that fail the braking check, prefer the one whose braking
+                     stays clear the longest, before distance.
+   --brake-if-stuck  If every move comes too close, brake.
+@@ -226,11 +227,15 @@ def guessed_paths(sim, predict: str, min_prob: float, details: bool = False, dri
+     return paths
+ 
+ 
+-def braking_paths(sim, paths: np.ndarray, path_car: np.ndarray, deceleration: float) -> np.ndarray:
++def braking_paths(sim, paths: np.ndarray, path_car: np.ndarray, deceleration: float,
++                  side_deceleration: float | None = None, margin_y: float = 0.0) -> np.ndarray:
+     """For --brake-ahead: each path of a car ahead of us, redone as if that car brakes at `deceleration` m/s^2
+     from now until it stops (keeping the same sideways track).
+ 
+     So the braking check holds even if the car ahead slams on its brakes.
++    With --brake-ahead-side, a car not in our lane right now (sideways gap of CAR_WIDTH + margin_y
++    or more) brakes at `side_deceleration` instead. Example: brake-ahead 5, side 3: the car in front
++    of us is assumed to brake at 5 m/s^2, a car ahead in the next lane at 3.
+     """
+     frames = frames_per_decision()
+     frame_times = np.arange(1, paths.shape[1] + 1) / frames
+@@ -244,9 +249,13 @@ def braking_paths(sim, paths: np.ndarray, path_car: np.ndarray, deceleration: fl
+         if not start_x > my_x:
+             continue  # only cars ahead of us
+         start_speed = max(car.speed * np.cos(car.heading), 0.0)  # speed along the road
+-        braking_time = np.minimum(frame_times, start_speed / deceleration)  # it stops braking once it stands still
++        this_deceleration = deceleration
++        in_our_lane = abs(car.position[1] - sim.vehicle.position[1]) < CAR_WIDTH + margin_y
++        if side_deceleration is not None and not in_our_lane:
++            this_deceleration = side_deceleration
++        braking_time = np.minimum(frame_times, start_speed / this_deceleration)  # it stops braking once it stands still
+         braked = path.copy()
+-        braked[:, 0] = start_x + start_speed * braking_time - 0.5 * deceleration * braking_time ** 2
++        braked[:, 0] = start_x + start_speed * braking_time - 0.5 * this_deceleration * braking_time ** 2
+         braked_paths.append(braked)
+ 
+     if not braked_paths:
+@@ -578,7 +587,8 @@ def drive_one_road(job: tuple) -> dict:
+         weights = (path_car, path_chance) if option(args, "room_prob", False) else None
+         hard = None
+         if option(args, "brake_ahead", 0):
+-            hard = braking_paths(sim, paths, path_car, args.brake_ahead)
++            hard = braking_paths(sim, paths, path_car, args.brake_ahead, option(args, "brake_ahead_side", None),
++                                 args.margin_y)
+         walls = wall_paths(paths, path_chance, path_is_likeliest, args)
+ 
+         ego = Ego(sim)
+@@ -610,6 +620,8 @@ def run_folder_name(args, speeds: str) -> str:
+         name += "prob"
+     if args.brake_ahead:
+         name += f"_brakeahead{args.brake_ahead:g}"
++        if option(args, "brake_ahead_side", None) is not None:
++            name += f"side{args.brake_ahead_side:g}"
+     if args.brake_if_stuck:
+         name += "_stuckbrake"
+     if args.brake_rank:
+@@ -644,6 +656,9 @@ def parse_args():
+     parser.add_argument("--room-prob", action="store_true",
+                         help="Weight the --room cost by each path's probability (summed per car) instead of counting "
+                              "the nearest path in full, so unlikely paths cost little.")
++    parser.add_argument("--brake-ahead-side", type=float, default=None,
++                        help="For --brake-ahead: how hard (m/s^2) cars ahead that aren't in our lane right now are "
++                             "assumed to brake (default: the same as --brake-ahead).")
+     parser.add_argument("--brake-ahead", type=float, default=0.0,
+                         help="With --keep-brake: the braking check must also stay clear if each car ahead brakes "
+                              "this hard (m/s^2; the simulator's cars can brake at most 6) from now on.")

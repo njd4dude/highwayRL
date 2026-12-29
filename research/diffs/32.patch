@@ -1,0 +1,142 @@
+diff --git a/stack/plan_viewer.py b/stack/plan_viewer.py
+index 1ea48ab..aa479fe 100644
+--- a/stack/plan_viewer.py
++++ b/stack/plan_viewer.py
+@@ -487,8 +487,11 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
+         ego = pp.Ego(sim)
+         weights = (cars, probs) if getattr(args, "room_prob", False) else None
+         hard = pp.braking_paths(sim, paths, cars, args.brake_ahead) if getattr(args, "brake_ahead", 0) else None
++        hard_keep_lane = None
++        if getattr(args, "brake_ahead", 0) and getattr(args, "brake_ahead_side", None) is not None:
++            hard_keep_lane = pp.braking_paths(sim, paths, cars, args.brake_ahead, args.brake_ahead_side, args.margin_y)
+         value, moves = pp.plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard,
+-                               pp.wall_paths(paths, probs, likely, args))
++                               pp.wall_paths(paths, probs, likely, args), hard_keep_lane)
+         assert moves[0] == recorded, f"layout {layout} decision {step + 1}: planned {moves[0]}, recorded {recorded}"
+ 
+         other_cars = [car for car in sim.road.vehicles if car is not sim.vehicle]
+diff --git a/stack/planner.py b/stack/planner.py
+index f83df9a..41f0091 100644
+--- a/stack/planner.py
++++ b/stack/planner.py
+@@ -31,6 +31,8 @@ Options (all off unless you ask for them):
+                     that passes (but above any move that comes too close).
+   --brake-ahead A   The braking check must also stay clear if each car ahead brakes at
+                     A m/s^2 from now (the simulator's cars can brake at most 6).
++  --brake-ahead-side S  With --brake-ahead, when the move keeps our lane, cars ahead in other lanes
++                    brake at S instead. A lane change always uses A for every car ahead.
+   --brake-rank      Among moves that fail the braking check, prefer the one whose braking
+                     stays clear the longest, before distance.
+   --brake-if-stuck  If every move comes too close, brake.
+@@ -226,11 +228,15 @@ def guessed_paths(sim, predict: str, min_prob: float, details: bool = False, dri
+     return paths
+ 
+ 
+-def braking_paths(sim, paths: np.ndarray, path_car: np.ndarray, deceleration: float) -> np.ndarray:
++def braking_paths(sim, paths: np.ndarray, path_car: np.ndarray, deceleration: float,
++                  side_deceleration: float | None = None, margin_y: float = 0.0) -> np.ndarray:
+     """For --brake-ahead: each path of a car ahead of us, redone as if that car brakes at `deceleration` m/s^2
+     from now until it stops (keeping the same sideways track).
+ 
+     So the braking check holds even if the car ahead slams on its brakes.
++    With --brake-ahead-side, a car not in our lane right now (sideways gap of CAR_WIDTH + margin_y
++    or more) brakes at `side_deceleration` instead. Example: brake-ahead 5, side 3: the car in front
++    of us is assumed to brake at 5 m/s^2, a car ahead in the next lane at 3.
+     """
+     frames = frames_per_decision()
+     frame_times = np.arange(1, paths.shape[1] + 1) / frames
+@@ -244,9 +250,13 @@ def braking_paths(sim, paths: np.ndarray, path_car: np.ndarray, deceleration: fl
+         if not start_x > my_x:
+             continue  # only cars ahead of us
+         start_speed = max(car.speed * np.cos(car.heading), 0.0)  # speed along the road
+-        braking_time = np.minimum(frame_times, start_speed / deceleration)  # it stops braking once it stands still
++        this_deceleration = deceleration
++        in_our_lane = abs(car.position[1] - sim.vehicle.position[1]) < CAR_WIDTH + margin_y
++        if side_deceleration is not None and not in_our_lane:
++            this_deceleration = side_deceleration
++        braking_time = np.minimum(frame_times, start_speed / this_deceleration)  # it stops braking once it stands still
+         braked = path.copy()
+-        braked[:, 0] = start_x + start_speed * braking_time - 0.5 * deceleration * braking_time ** 2
++        braked[:, 0] = start_x + start_speed * braking_time - 0.5 * this_deceleration * braking_time ** 2
+         braked_paths.append(braked)
+ 
+     if not braked_paths:
+@@ -475,7 +485,7 @@ def can_brake(ego: Ego, front_paths: np.ndarray, frame: int, seconds: int, args,
+ # ---------------------------------------------------------------------------------------------
+ 
+ def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args, weights=None,
+-         hard=None, walls=None):
++         hard=None, walls=None, hard_keep_lane=None):
+     """Find the best plan from `state`. Returns (score, moves).
+ 
+     Tries every move, then every move after it, and so on, `depth` moves deep.
+@@ -487,6 +497,9 @@ def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args
+     pass the braking check, or it loses NO_BRAKE_PENALTY.
+       hard:  for --brake-ahead, extra paths (cars ahead braking hard) the braking check must also avoid
+       walls: for --wall-prob, the only paths a plan must avoid (None means all of them)
++      hard_keep_lane: for --brake-ahead-side, the `hard` paths to use instead when the first move keeps
++             our lane (cars beside us braking gently). A lane change always uses `hard`, since a car
++             beside us becomes the car ahead once we move into its lane.
+     """
+     frames = frames_per_decision()
+     ego.load(state)
+@@ -498,8 +511,12 @@ def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args
+         # Braking only has to stay clear of cars not behind us (a car behind us must avoid us).
+         not_behind = paths[:, 0, 0] > ego.car.position[0] - CAR_LENGTH
+         brake_paths = paths[not_behind]
++        brake_paths_keep_lane = brake_paths
+         if hard is not None and len(hard):
+             brake_paths = np.concatenate([brake_paths, hard])
++            brake_paths_keep_lane = brake_paths
++        if hard_keep_lane is not None:
++            brake_paths_keep_lane = np.concatenate([paths[not_behind], hard_keep_lane])
+ 
+     for move in ego.allowed_moves():
+         ego.load(state)
+@@ -511,7 +528,8 @@ def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args
+         frames_braking_clear = 0
+         if check_braking and frame_too_close is None:
+             braking_seconds = args.depth - 1 + args.tail
+-            braking_ok, frames_braking_clear = can_brake(ego, brake_paths, frame + frames, braking_seconds, args,
++            paths_to_avoid = brake_paths if move in (LEFT, RIGHT) else brake_paths_keep_lane
++            braking_ok, frames_braking_clear = can_brake(ego, paths_to_avoid, frame + frames, braking_seconds, args,
+                                                          frames=True)
+             braking_fails = not braking_ok
+ 
+@@ -577,12 +595,16 @@ def drive_one_road(job: tuple) -> dict:
+ 
+         weights = (path_car, path_chance) if option(args, "room_prob", False) else None
+         hard = None
++        hard_keep_lane = None
+         if option(args, "brake_ahead", 0):
+             hard = braking_paths(sim, paths, path_car, args.brake_ahead)
++            if option(args, "brake_ahead_side", None) is not None:
++                hard_keep_lane = braking_paths(sim, paths, path_car, args.brake_ahead, args.brake_ahead_side,
++                                               args.margin_y)
+         walls = wall_paths(paths, path_chance, path_is_likeliest, args)
+ 
+         ego = Ego(sim)
+-        _score, moves = plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard, walls)
++        _score, moves = plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard, walls, hard_keep_lane)
+         action = moves[0]
+ 
+         _obs, _reward, terminated, truncated, info = env.step(action)
+@@ -610,6 +632,8 @@ def run_folder_name(args, speeds: str) -> str:
+         name += "prob"
+     if args.brake_ahead:
+         name += f"_brakeahead{args.brake_ahead:g}"
++        if option(args, "brake_ahead_side", None) is not None:
++            name += f"side{args.brake_ahead_side:g}"
+     if args.brake_if_stuck:
+         name += "_stuckbrake"
+     if args.brake_rank:
+@@ -644,6 +668,9 @@ def parse_args():
+     parser.add_argument("--room-prob", action="store_true",
+                         help="Weight the --room cost by each path's probability (summed per car) instead of counting "
+                              "the nearest path in full, so unlikely paths cost little.")
++    parser.add_argument("--brake-ahead-side", type=float, default=None,
++                        help="For --brake-ahead, moves that keep our lane: how hard (m/s^2) cars ahead in other lanes are "
++                             "assumed to brake (default: the same as --brake-ahead). Lane changes always use --brake-ahead.")
+     parser.add_argument("--brake-ahead", type=float, default=0.0,
+                         help="With --keep-brake: the braking check must also stay clear if each car ahead brakes "
+                              "this hard (m/s^2; the simulator's cars can brake at most 6) from now on.")

@@ -1,0 +1,70 @@
+diff --git a/stack/planner.py b/stack/planner.py
+index f83df9a..e2c5a24 100644
+--- a/stack/planner.py
++++ b/stack/planner.py
+@@ -37,6 +37,8 @@ Options (all off unless you ask for them):
+   --room R          Prefer R metres of space, bumper to bumper, to any path in our lane:
+                     each second with less costs --room-weight metres of distance per metre short.
+   --room-prob       For --room, count each guessed path by its chance, so unlikely paths cost little.
++  --expire-prob P   Guesses less likely than P only count for the first --expire-after seconds
++                    (default 2), in every check; the Planner re-plans each second anyway.
+   --wall-prob P     Plans only need to stay clear of paths at least P likely (and each car's
+                     likeliest). The braking check still counts every path.
+   --drift D         A guessed path drifting more than D metres sideways also gets a copy that
+@@ -265,6 +267,28 @@ def wall_paths(paths, path_chance, path_is_likeliest, args):
+     return paths[(path_chance >= wall_prob) | path_is_likeliest]
+ 
+ 
++FAR_AWAY = -1e6  # an x no car is ever near: a cut-off path stops counting
++
++
++def expire_long_shots(paths, path_chance, path_is_likeliest, args):
++    """For --expire-prob: guessed paths less likely than this (and not their car's likeliest) only count
++    for the first --expire-after seconds; after that they're moved far away, so no check sees them.
++
++    The Planner re-plans every second, so a long shot that becomes likely is back in full next time.
++    Returns a copy of `paths` (or `paths` itself when the option is off).
++    """
++    expire_prob = option(args, "expire_prob", 0.0)
++    if not expire_prob:
++        return paths
++    long_shot = (path_chance < expire_prob) & ~path_is_likeliest
++    if not long_shot.any():
++        return paths
++    cutoff_frame = int(args.expire_after * frames_per_decision() * config.decisions_per_second())
++    paths = paths.copy()
++    paths[long_shot, cutoff_frame:, 0] = FAR_AWAY
++    return paths
++
++
+ # ---------------------------------------------------------------------------------------------
+ # Our own car
+ # ---------------------------------------------------------------------------------------------
+@@ -579,6 +603,7 @@ def drive_one_road(job: tuple) -> dict:
+         hard = None
+         if option(args, "brake_ahead", 0):
+             hard = braking_paths(sim, paths, path_car, args.brake_ahead)
++        paths = expire_long_shots(paths, path_chance, path_is_likeliest, args)  # after hard: brake-ahead uses full paths
+         walls = wall_paths(paths, path_chance, path_is_likeliest, args)
+ 
+         ego = Ego(sim)
+@@ -608,6 +633,8 @@ def run_folder_name(args, speeds: str) -> str:
+         name += f"_room{args.room:g}w{args.room_weight:g}"
+     if args.room_prob:
+         name += "prob"
++    if option(args, "expire_prob", 0.0):
++        name += f"_expire{args.expire_prob:g}after{args.expire_after:g}"
+     if args.brake_ahead:
+         name += f"_brakeahead{args.brake_ahead:g}"
+     if args.brake_if_stuck:
+@@ -644,6 +671,10 @@ def parse_args():
+     parser.add_argument("--room-prob", action="store_true",
+                         help="Weight the --room cost by each path's probability (summed per car) instead of counting "
+                              "the nearest path in full, so unlikely paths cost little.")
++    parser.add_argument("--expire-prob", type=float, default=0.0,
++                        help="Guessed paths less likely than this (not a car's likeliest) only count for the first "
++                             "--expire-after seconds of a plan, in every check (0: off).")
++    parser.add_argument("--expire-after", type=float, default=2.0, help="For --expire-prob: seconds a long shot counts.")
+     parser.add_argument("--brake-ahead", type=float, default=0.0,
+                         help="With --keep-brake: the braking check must also stay clear if each car ahead brakes "
+                              "this hard (m/s^2; the simulator's cars can brake at most 6) from now on.")
