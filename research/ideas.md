@@ -15,6 +15,7 @@ Mark one done with the notebook entry numbers that tested it.
 ## Needs a human
 
 - Retraining the Forecaster (more data, longer training): the judge's 3 Forecasters are fixed.
+- **Judge training step (after the supervised session):** let experiments change the Forecaster's code. The judge trains it on 3 seeds with fixed data (roads 3,000,000+ only) and a fixed budget (about 2 min each), caches the nets by code hash, then drives as usual. Later: a cheap screening version for long training like the DQN driver.
 - Our car braking harder (about 10 m/s per second, like a real car): changes the simulator, so it isn't comparable.
 
 ## Done
