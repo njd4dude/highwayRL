@@ -34,67 +34,129 @@ STAGES = {  # first road, roads, Forecasters
     "full": (2_000_000, 1000, NETS),
     "confirm": (5_000_000, 1000, NETS),  # no other part of the project uses 5,000,000+
 }
+# Options only the judge may set: they decide how hard the test is.
 FIXED = {"--episodes", "--seed", "--paths", "--predict", "--workers", "--hypothesis", "--change"}
+# The driving code. A change to any of it means cached results no longer count.
 CODE = ["stack/*.py", "config.py"]
 LEFT, RIGHT = 0, 2
 
 
 def code_hash():
+    """A fingerprint of the driving code. Line endings are ignored, so Windows and Unix agree."""
     h = hashlib.sha256()
-    for pat in CODE:
-        for f in sorted(ROOT.glob(pat)):
-            h.update(f.name.encode())
-            h.update(f.read_bytes().replace(b"\r\n", b"\n"))
+    for pattern in CODE:
+        for file in sorted(ROOT.glob(pattern)):
+            h.update(file.name.encode())
+            h.update(file.read_bytes().replace(b"\r\n", b"\n"))
     return h.hexdigest()[:16]
 
 
+def planner_command(stage, seed, n, net, flags):
+    """The command that drives `n` roads from `seed` with one Forecaster."""
+    flags_text = " ".join(flags) or "(defaults)"
+    command = [sys.executable, "-m", "stack.planner",
+               "--predict", "paths", "--paths", net,
+               "--episodes", str(n), "--seed", str(seed),
+               "--hypothesis", "research loop judge",
+               "--change", f"research loop {stage}: {flags_text}",
+               *flags]
+    if stage == "smoke":
+        command += ["--workers", "2"]
+    return command
+
+
+def run_planner(command, net):
+    """Run the Planner, passing its progress through. Returns its run folder.
+
+    The Planner prints its folder on a line ending `-> <folder>`.
+    """
+    process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, text=True)
+    folder = None
+    for line in process.stdout:
+        print(line, end="", file=sys.stderr, flush=True)
+        match = re.search(r"-> (.+)$", line.strip())
+        if match and folder is None:
+            folder = ROOT / match.group(1)
+    if process.wait() != 0 or folder is None:
+        sys.exit(f"the Planner failed on {net}")
+    return folder
+
+
+def summarize(net, folder):
+    """One Forecaster's result: crashes, mean distance and lane changes per drive."""
+    episodes = json.loads((folder / "results.json").read_text())["episodes"]
+    crashes = 0
+    crash_roads = []
+    distances = []
+    lane_moves = []
+    for episode in episodes:
+        if episode["crashed"]:
+            crashes += 1
+            crash_roads.append(episode["layout"])
+        distances.append(episode["distance"])
+        moves = 0
+        for action in episode["actions"]:
+            if action in (LEFT, RIGHT):
+                moves += 1
+        lane_moves.append(moves)
+    return dict(
+        forecaster=Path(net).name,
+        run=folder.relative_to(ROOT).as_posix(),
+        crashes=crashes,
+        distance_m=round(float(np.mean(distances)), 2),
+        lane_moves_per_drive=round(float(np.mean(lane_moves)), 2),
+        crash_roads=crash_roads,
+    )
+
+
 def drive(stage, seed, n, net, flags):
-    key = hashlib.sha256(json.dumps([seed, n, net, flags, code_hash()]).encode()).hexdigest()[:16]
+    """Drive one Forecaster's roads, or reuse the saved result if nothing has changed."""
+    # Same roads, Forecaster, flags and driving code -> same result, so it's cached.
+    key_parts = [seed, n, net, flags, code_hash()]
+    key = hashlib.sha256(json.dumps(key_parts).encode()).hexdigest()[:16]
     cache = ROOT / "research" / "cache" / f"{key}.json"
     if cache.exists():
         print(f"(cached) {Path(net).name}", file=sys.stderr, flush=True)
         return json.loads(cache.read_text())
-    cmd = [sys.executable, "-m", "stack.planner", "--predict", "paths", "--paths", net,
-           "--episodes", str(n), "--seed", str(seed), "--hypothesis", "research loop judge",
-           "--change", f"research loop {stage}: {' '.join(flags) or '(defaults)'}", *flags]
-    if stage == "smoke":
-        cmd += ["--workers", "2"]
-    proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, text=True)
-    folder = None
-    for line in proc.stdout:
-        print(line, end="", file=sys.stderr, flush=True)
-        m = re.search(r"-> (.+)$", line.strip())
-        if m and folder is None:
-            folder = ROOT / m.group(1)
-    if proc.wait() != 0 or folder is None:
-        sys.exit(f"the Planner failed on {net}")
-    eps = json.loads((folder / "results.json").read_text())["episodes"]
-    out = dict(forecaster=Path(net).name, run=folder.relative_to(ROOT).as_posix(),
-               crashes=int(sum(e["crashed"] for e in eps)),
-               distance_m=round(float(np.mean([e["distance"] for e in eps])), 2),
-               lane_moves_per_drive=round(float(np.mean([sum(a in (LEFT, RIGHT) for a in e["actions"]) for e in eps])), 2),
-               crash_roads=[e["layout"] for e in eps if e["crashed"]])
+
+    folder = run_planner(planner_command(stage, seed, n, net, flags), net)
+    result = summarize(net, folder)
     if stage != "smoke":
         cache.parent.mkdir(exist_ok=True)
-        cache.write_text(json.dumps(out))
-    return out
+        cache.write_text(json.dumps(result))
+    return result
 
 
 def main():
     if len(sys.argv) < 2 or sys.argv[1] not in STAGES:
         sys.exit(__doc__)
-    stage, flags = sys.argv[1], sys.argv[2:]
-    bad = [f for f in flags if f.split("=")[0] in FIXED]
-    if bad:
-        sys.exit(f"the judge sets {', '.join(sorted(FIXED))} itself; remove {bad}")
+    stage = sys.argv[1]
+    flags = sys.argv[2:]
+
+    # Refuse options that would change the test itself ("--seed 5" or "--seed=5").
+    refused = []
+    for flag in flags:
+        if flag.split("=")[0] in FIXED:
+            refused.append(flag)
+    if refused:
+        sys.exit(f"the judge sets {', '.join(sorted(FIXED))} itself; remove {refused}")
+
     seed, n, nets = STAGES[stage]
-    per = [drive(stage, seed, n, net, flags) for net in nets]
-    card = dict(crashes=sum(p["crashes"] for p in per),
-                distance_m=round(float(np.mean([p["distance_m"] for p in per])), 2),
-                crashes_each=[p["crashes"] for p in per], roads=n, stage=stage)
-    if stage != "confirm":
-        card.update(per_forecaster=per,
-                    lane_moves_per_drive=round(float(np.mean([p["lane_moves_per_drive"] for p in per])), 2))
+    results = []
+    for net in nets:
+        results.append(drive(stage, seed, n, net, flags))
+
+    card = dict(
+        crashes=sum(result["crashes"] for result in results),
+        distance_m=round(float(np.mean([result["distance_m"] for result in results])), 2),
+        crashes_each=[result["crashes"] for result in results],
+        roads=n,
+        stage=stage,
+    )
+    if stage != "confirm":  # confirm shows totals only
+        card["per_forecaster"] = results
+        lane_moves = [result["lane_moves_per_drive"] for result in results]
+        card["lane_moves_per_drive"] = round(float(np.mean(lane_moves)), 2)
     print("CARD " + json.dumps(card), flush=True)
 
 
