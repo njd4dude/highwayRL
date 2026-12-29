@@ -1,29 +1,36 @@
-"""The Forecaster: predict each other car's path for the next 6 s: several possible paths, each with a probability.
+"""The Forecaster: guesses each other car's path for the next 6 seconds, several possible paths, each with a chance.
 
-This is the kind of prediction real driving stacks use. Once per decision, from what a
-sensor could see around each car (28 features: its speed,
-lateral motion, and the gap and speed difference to the nearest car ahead and behind in
-its own and neighbouring lanes; with history, also how its speed and sideways position
-changed over the last second), a network gives MODES possible paths: its position at
-each of the next HORIZON seconds, and how likely each path is. Paths are predicted all
-at once, not step by step, so errors don't feed back into later steps, but the cars
-don't react to what our car plans next (stack/planner.py plans against them with a
-safety margin instead, and plans again every decision).
+This is the kind of prediction real self-driving cars use.
 
-Training uses the usual loss for several paths ("winner takes all"): for each example
-only the path closest to what the car really did is moved toward it, and the
-probabilities learn which path is right, so the paths spread over different behaviours
-(keeping on, braking, changing lane).
+What goes in: once per second, for each other car, 28 numbers a sensor could see:
+  - its speed, acceleration, sideways position in its lane, and sideways speed
+  - which lane it's in
+  - for its own lane and the lanes either side: the gap and speed difference to the
+    nearest car ahead and behind
+  - (with --history, 3 more: how its speed and sideways position changed in the last second)
+
+What comes out: MODES possible paths per car (its position 1, 2, ... 6 seconds from now)
+and a chance for each path, like "keeps going 60%, brakes 25%, changes lane 15%".
+
+All 6 seconds are guessed at once, not step by step, so a mistake early on doesn't snowball.
+The guesses don't react to what our car does: the Planner (stack/planner.py) keeps a safety
+margin instead, and plans again every second.
+
+How it learns ("winner takes all", the usual way for several paths): for each example,
+only the guessed path closest to what the car really did is moved toward it, and the
+chances learn which path tends to be right. So the paths spread out over different
+behaviours (keeping on, braking, changing lane) instead of all guessing the average.
 
     python -m stack.forecaster collect --episodes 2000 --hypothesis ... --change ...
     python -m stack.forecaster train <data folder> --hypothesis ... --change ...
     python -m stack.forecaster score <net folder> --episodes 100
 
-collect drives layouts from 3,000,000 with the 1 decision a second RL model plus 10%
-random moves, recording every car's position each second.
-score measures, on layouts from 3,900,000 and for cars within 100 m of ours: minADE and
-minFDE (the error of the best of the paths, the standard multi-path score), the error
-of the most likely path, and constant velocity's, at 3 s and 6 s.
+collect: drives roads from 3,000,000 with the DQN driver (plus 10% random moves) and records
+         every car's position each second.
+train:   trains the net on collected data. 10% of the examples are held out to check it.
+score:   on roads from 3,900,000, for cars within 100 m of ours, measures how far off the guesses are:
+         the best of the paths (minADE / minFDE, the usual score for several paths), the most likely
+         path, and "constant velocity" (every car just keeps its speed), at 3 s and 6 s.
 """
 import argparse
 import json
@@ -41,319 +48,458 @@ from highway_env.vehicle.kinematics import Vehicle
 
 gym.register_envs(highway_env)
 
+# The DQN driver that drives our car while data is collected.
 EGO_RUN = Path("runs/fast_highway/crash2/fast-penalty2-lr25-seed1_chain/precrash30-500k-lrto2.5-eps10-crash5/"
                "20261214_195844_dqn_900k-fast-penalty5-lr25to2.5-precrash30-eps10-seed1-resumed")
-DATA_SEED = 3_000_000
-SCORE_SEED = 3_900_000
-GAP = 100.0  # metres: gaps beyond this, or no car, read as this
-LANE_WIDTH = 4.0
-NEAR = 100.0  # metres: cars this close to ours are scored
+DATA_SEED = 3_000_000  # first road for collect
+SCORE_SEED = 3_900_000  # first road for score
+RANDOM_MOVES = 0.1  # share of random moves while collecting
 
+GAP = 100.0  # metres: gaps beyond this, or no car at all, read as this
+LANE_WIDTH = 4.0  # metres
+NEAR = 100.0  # metres: score only counts cars this close to ours
 
-def lane_count(sim) -> int:
-    return sim.config["lanes_count"]
-
-
-def state_arrays(vehicles) -> dict:
-    """What can be seen of each car, as arrays."""
-    return dict(
-        x=np.array([v.position[0] for v in vehicles]),
-        y=np.array([v.position[1] for v in vehicles]),
-        speed=np.array([v.speed for v in vehicles]),
-        vy=np.array([v.speed * np.sin(v.heading) for v in vehicles]),
-        acc=np.array([v.action.get("acceleration", 0.0) if v.action else 0.0 for v in vehicles]),
-        lane=np.array([v.lane_index[2] for v in vehicles]),
-    )
-
-
-def snapshot(sim) -> dict:
-    """Each car's speed and sideways position now, for the next decision's history."""
-    return {id(v): (v.speed, v.position[1]) for v in sim.road.vehicles}
-
-
-def features(sim, history: dict | None = None) -> tuple[list, np.ndarray]:
-    """The other cars and one feature row each (our car is among their neighbours).
-
-    With `history` (a snapshot from one decision ago, empty at the start), each row ends with
-    HISTORY_FEATURES more: the change in speed and in sideways position since then, and
-    whether the car was seen then.
-    """
-    vehicles = sim.road.vehicles
-    s = state_arrays(vehicles)
-    lanes = lane_count(sim)
-    others = [i for i, v in enumerate(vehicles) if v is not sim.vehicle]
-    dx = s["x"][None, :] - s["x"][:, None]  # [i, j]: how far car j is ahead of car i
-    dv = s["speed"][None, :] - s["speed"][:, None]
-    length = Vehicle.LENGTH
-    rows = []
-    for i in others:
-        row = [s["speed"][i] / 30, s["acc"][i] / 5, (s["y"][i] - LANE_WIDTH * s["lane"][i]) / LANE_WIDTH,
-               s["vy"][i] / 5]
-        row += list(np.eye(lanes)[s["lane"][i]])
-        for side in (-1, 0, 1):
-            lane = s["lane"][i] + side
-            exists = 0 <= lane < lanes
-            row.append(float(exists))
-            in_lane = (s["lane"] == lane)
-            in_lane[i] = False
-            for ahead in (True, False):
-                mask = in_lane & ((dx[i] > 0) if ahead else (dx[i] <= 0))
-                if exists and mask.any():
-                    j = np.where(mask)[0][np.argmin(np.abs(dx[i][mask]))]
-                    gap = min(abs(dx[i, j]) - length, GAP)
-                    row += [gap / GAP, dv[i, j] / 10, 1.0]
-                else:
-                    row += [1.0, 0.0, 0.0]
-        if history is not None:
-            v = vehicles[i]
-            if id(v) in history:
-                speed, y = history[id(v)]
-                row += [(v.speed - speed) / 10, (v.position[1] - y) / LANE_WIDTH, 1.0]
-            else:
-                row += [0.0, 0.0, 0.0]
-        rows.append(row)
-    return [vehicles[i] for i in others], np.array(rows, dtype=np.float32)
-
-
-def ego_model():
-    from stable_baselines3 import DQN
-    return DQN.load(EGO_RUN / "best_model.zip", device="cpu")
-
-
-HISTORY_FEATURES = 3
-HORIZON = 6  # seconds of path predicted
+HISTORY_FEATURES = 3  # extra numbers per car with --history
+HORIZON = 6  # seconds of path guessed
 MODES = 3  # paths per car, unless train is given --modes
-SCALE = 5.0  # metres: targets are divided by this for training
+SCALE = 5.0  # metres: training targets are divided by this, so the net sees numbers near 1
 FOLDER = Path(config.RUNS_FOLDER, config.ENV_FOLDERS[config.ENV_ID], "paths")
 
 
-def velocities(vehicles) -> np.ndarray:
-    return np.array([[v.speed * np.cos(v.heading), v.speed * np.sin(v.heading)] for v in vehicles])
+# ---------------------------------------------------------------------------------------------
+# What the Forecaster sees of each car
+# ---------------------------------------------------------------------------------------------
+
+def snapshot(sim) -> dict:
+    """Each car's speed and sideways position now, to work out next second's history numbers."""
+    return {id(car): (car.speed, car.position[1]) for car in sim.road.vehicles}
+
+
+def nearest_car(me, cars, lane: int, ahead: bool):
+    """The nearest car to `me` in `lane`, ahead of it (or behind it, if ahead is False). None if there isn't one.
+
+    "Behind" includes a car exactly level with `me`.
+    """
+    nearest = None
+    nearest_distance = None
+    for other in cars:
+        if other is me or other.lane_index[2] != lane:
+            continue
+        distance_ahead = other.position[0] - me.position[0]  # negative if behind
+        if ahead and not distance_ahead > 0:
+            continue
+        if not ahead and not distance_ahead <= 0:
+            continue
+        if nearest is None or abs(distance_ahead) < nearest_distance:
+            nearest = other
+            nearest_distance = abs(distance_ahead)
+    return nearest
+
+
+def car_features(car, cars, lanes: int, history: dict | None) -> list[float]:
+    """The numbers the Forecaster sees for one car (28, or 31 with history)."""
+    lane = car.lane_index[2]
+    speed = car.speed
+    acceleration = car.action.get("acceleration", 0.0) if car.action else 0.0
+    sideways_speed = car.speed * np.sin(car.heading)
+    offset_in_lane = car.position[1] - LANE_WIDTH * lane  # metres from the lane's centre
+
+    row = [speed / 30, acceleration / 5, offset_in_lane / LANE_WIDTH, sideways_speed / 5]
+    row += [1.0 if lane_number == lane else 0.0 for lane_number in range(lanes)]  # which lane, as 1s and 0s
+
+    for side in (-1, 0, +1):  # the lane on one side, its own lane, the lane on the other side
+        neighbour_lane = lane + side
+        lane_exists = 0 <= neighbour_lane < lanes
+        row.append(float(lane_exists))
+        for ahead in (True, False):
+            other = nearest_car(car, cars, neighbour_lane, ahead) if lane_exists else None
+            if other is None:
+                row += [1.0, 0.0, 0.0]  # gap "as far as we look", no speed difference, no car
+                continue
+            distance_ahead = other.position[0] - car.position[0]
+            gap = min(abs(distance_ahead) - Vehicle.LENGTH, GAP)  # bumper to bumper
+            speed_difference = other.speed - car.speed
+            row += [gap / GAP, speed_difference / 10, 1.0]
+
+    if history is not None:
+        if id(car) in history:
+            speed_before, y_before = history[id(car)]
+            row += [(car.speed - speed_before) / 10, (car.position[1] - y_before) / LANE_WIDTH, 1.0]
+        else:
+            row += [0.0, 0.0, 0.0]  # not seen a second ago
+    return row
+
+
+def features(sim, history: dict | None = None) -> tuple[list, np.ndarray]:
+    """The other cars (not ours), and the Forecaster's numbers for each, one row per car.
+
+    Our car counts as a neighbour of the others.
+    history: a snapshot from one second ago (empty at the start), to add the history numbers;
+             None to leave them out.
+    """
+    cars = sim.road.vehicles
+    lanes = sim.config["lanes_count"]
+    other_cars = [car for car in cars if car is not sim.vehicle]
+    rows = [car_features(car, cars, lanes, history) for car in other_cars]
+    return other_cars, np.array(rows, dtype=np.float32)
+
+
+def velocities(cars) -> np.ndarray:
+    """Each car's velocity: (along the road, across the road) in m/s."""
+    return np.array([[car.speed * np.cos(car.heading), car.speed * np.sin(car.heading)] for car in cars])
+
+
+def constant_velocity(velocity: np.ndarray) -> np.ndarray:
+    """Where each car would be 1, 2, ... HORIZON seconds from now if it kept its velocity: cars x HORIZON x 2."""
+    seconds = np.arange(1, HORIZON + 1)[None, :, None]
+    return velocity[:, None, :] * seconds
+
+
+# ---------------------------------------------------------------------------------------------
+# Collecting data
+# ---------------------------------------------------------------------------------------------
+
+def load_dqn_driver():
+    from stable_baselines3 import DQN  # loads torch, so only when needed
+    return DQN.load(EGO_RUN / "best_model.zip", device="cpu")
 
 
 def drive(layout: int, env, model, rng) -> dict:
-    """One episode: each decision's features for the other cars, and every car's position each second."""
+    """Drive one road with the DQN driver. Returns, for each second:
+    the Forecaster's numbers for every other car, their velocities, every car's position, and ours.
+    """
     obs, _ = env.reset(seed=layout)
     sim = env.unwrapped
-    others = [i for i, v in enumerate(sim.road.vehicles) if v is not sim.vehicle]
-    ego = sim.road.vehicles.index(sim.vehicle)
-    xs, vels, positions = [], [], [np.array([v.position.copy() for v in sim.road.vehicles])]
+    cars = sim.road.vehicles
+    other_indexes = [i for i, car in enumerate(cars) if car is not sim.vehicle]
+    our_index = cars.index(sim.vehicle)
+
+    feature_rows = []
+    car_velocities = []
+    positions = [np.array([car.position.copy() for car in cars])]
     history = {}
+
     while True:
-        _vehicles, x = features(sim, history)
+        _cars, rows = features(sim, history)
         history = snapshot(sim)
-        xs.append(x)
-        vels.append(velocities([sim.road.vehicles[i] for i in others]))
-        action = int(rng.integers(5)) if rng.random() < 0.1 else int(model.predict(obs, deterministic=True)[0])
-        obs, _r, terminated, truncated, _info = env.step(action)
-        positions.append(np.array([v.position.copy() for v in sim.road.vehicles]))
+        feature_rows.append(rows)
+        car_velocities.append(velocities([cars[i] for i in other_indexes]))
+
+        if rng.random() < RANDOM_MOVES:
+            action = int(rng.integers(5))
+        else:
+            action = int(model.predict(obs, deterministic=True)[0])
+        obs, _reward, terminated, truncated, _info = env.step(action)
+
+        positions.append(np.array([car.position.copy() for car in cars]))
         if terminated or truncated:
             break
-    positions = np.array(positions)
-    return dict(x=np.array(xs), vel=np.array(vels), pos=positions[:, others], ego=positions[:, ego])
+
+    positions = np.array(positions)  # seconds x cars x (x, y)
+    return dict(x=np.array(feature_rows), vel=np.array(car_velocities),
+                pos=positions[:, other_indexes], ego=positions[:, our_index])
 
 
-def samples(ep: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Features, true future offsets (cars x HORIZON x 2) and start velocities, for decisions with a full horizon ahead."""
-    T = len(ep["x"])
-    xs, ys, vs = [], [], []
-    for t in range(T - HORIZON + 1):
-        start = ep["pos"][t]
-        future = ep["pos"][t + 1:t + 1 + HORIZON] - start[None]  # HORIZON x cars x 2
-        xs.append(ep["x"][t])
-        ys.append(future.transpose(1, 0, 2))
-        vs.append(ep["vel"][t])
-    if not xs:
-        return np.zeros((0, ep["x"].shape[2])), np.zeros((0, HORIZON, 2)), np.zeros((0, 2))
-    return np.concatenate(xs), np.concatenate(ys), np.concatenate(vs)
+def samples(episode: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Training examples from one drive, one per car per second that has a full HORIZON seconds after it.
 
-
-def constant_velocity(vel: np.ndarray) -> np.ndarray:
-    """Offsets (cars x HORIZON x 2) if every car keeps its velocity."""
-    t = np.arange(1, HORIZON + 1)[None, :, None]
-    return vel[:, None, :] * t
+    Returns (features, future, velocity):
+      features: the Forecaster's numbers
+      future:   where the car really went, as offsets from where it was: examples x HORIZON x 2
+      velocity: its velocity at the time
+    """
+    seconds = len(episode["x"])
+    all_features, all_futures, all_velocities = [], [], []
+    for t in range(seconds - HORIZON + 1):
+        start = episode["pos"][t]  # cars x 2
+        future = episode["pos"][t + 1:t + 1 + HORIZON] - start[None]  # HORIZON x cars x 2
+        all_features.append(episode["x"][t])
+        all_futures.append(future.transpose(1, 0, 2))  # cars x HORIZON x 2
+        all_velocities.append(episode["vel"][t])
+    if not all_features:
+        return np.zeros((0, episode["x"].shape[2])), np.zeros((0, HORIZON, 2)), np.zeros((0, 2))
+    return np.concatenate(all_features), np.concatenate(all_futures), np.concatenate(all_velocities)
 
 
 def collect(args) -> None:
     out = FOLDER / f"{datetime.now():%Y%m%d_%H%M%S}_data_history_n{args.episodes}"
     out.mkdir(parents=True)
     write_about(out, args.change, args.hypothesis, more="Running; the result is added when it ends.")
-    model, rng = ego_model(), np.random.default_rng(0)
+    model = load_dqn_driver()
+    rng = np.random.default_rng(0)
     env = gym.make(config.ENV_ID, config=config.ENV_CONFIG)
-    xs, ys, vs = [], [], []
+
+    all_features, all_futures, all_velocities = [], [], []
     started = time.time()
-    for n, layout in enumerate(range(DATA_SEED, DATA_SEED + args.episodes), 1):
-        x, y, v = samples(drive(layout, env, model, rng))
-        xs.append(x), ys.append(y), vs.append(v)
-        if n % max(1, args.episodes // 10) == 0:
-            print(f"  {n}/{args.episodes} episodes, {sum(len(x) for x in xs):,} samples ({time.time() - started:.0f}s)", flush=True)
-    x, y, v = np.concatenate(xs), np.concatenate(ys), np.concatenate(vs)
-    np.savez_compressed(out / "data.npz", x=x.astype(np.float32), y=y.astype(np.float32), vel=v.astype(np.float32),
-                        history=np.array(True))
-    cv = np.linalg.norm(constant_velocity(v) - y, axis=2)
+    for done, layout in enumerate(range(DATA_SEED, DATA_SEED + args.episodes), 1):
+        x, future, velocity = samples(drive(layout, env, model, rng))
+        all_features.append(x)
+        all_futures.append(future)
+        all_velocities.append(velocity)
+        if done % max(1, args.episodes // 10) == 0:
+            count = sum(len(x) for x in all_features)
+            print(f"  {done}/{args.episodes} episodes, {count:,} samples ({time.time() - started:.0f}s)", flush=True)
+
+    x = np.concatenate(all_features)
+    future = np.concatenate(all_futures)
+    velocity = np.concatenate(all_velocities)
+    np.savez_compressed(out / "data.npz", x=x.astype(np.float32), y=future.astype(np.float32),
+                        vel=velocity.astype(np.float32), history=np.array(True))
+
+    constant_velocity_error = np.linalg.norm(constant_velocity(velocity) - future, axis=2)  # examples x HORIZON
     result = (f"{len(x):,} samples from {args.episodes} layouts, each with {HORIZON} s of path; constant velocity "
-              f"ADE {cv.mean():.2f} m, FDE {cv[:, -1].mean():.2f} m on them")
+              f"ADE {constant_velocity_error.mean():.2f} m, FDE {constant_velocity_error[:, -1].mean():.2f} m on them")
     print(result, "->", out)
     write_about(out, args.change, args.hypothesis, result=result)
 
 
+# ---------------------------------------------------------------------------------------------
+# The trained net
+# ---------------------------------------------------------------------------------------------
+
 class PathNet:
-    """The trained network in numpy: features and velocities in, MODES paths and their probabilities out."""
+    """The trained net, in plain numpy: the Forecaster's numbers and velocities in, paths and chances out.
+
+    Weights (saved in net.npz): mean and std to scale the inputs, then W0, b0, W1, b1, ... per layer.
+    """
 
     def __init__(self, weights: dict):
-        self.w = weights
+        self.weights = weights
         self.inputs = len(weights["mean"])
-        last = sorted(k for k in weights if k.startswith("b"))[-1]
-        self.modes = len(weights[last]) // (HORIZON * 2 + 1)
+        last_bias = sorted(name for name in weights if name.startswith("b"))[-1]
+        outputs = len(weights[last_bias])
+        self.modes = outputs // (HORIZON * 2 + 1)  # each path has HORIZON x 2 numbers, plus 1 for its chance
 
     @classmethod
     def load(cls, path: Path) -> "PathNet":
         return cls(dict(np.load(path)))
 
-    def __call__(self, x: np.ndarray, vel: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Offsets (cars x MODES x HORIZON x 2) from each car's position now, and probabilities (cars x MODES)."""
-        h = (x[:, :self.inputs] - self.w["mean"]) / self.w["std"]  # a net without history ignores those columns
-        layers = sorted(k for k in self.w if k.startswith("W"))
-        for k in layers[:-1]:
-            h = np.maximum(h @ self.w[k] + self.w["b" + k[1:]], 0)
-        out = h @ self.w[layers[-1]] + self.w["b" + layers[-1][1:]]
-        m = self.modes
-        paths = out[:, :m * HORIZON * 2].reshape(-1, m, HORIZON, 2) * SCALE
-        paths = paths + constant_velocity(vel)[:, None]
-        logits = out[:, m * HORIZON * 2:]
-        p = np.exp(logits - logits.max(1, keepdims=True))
-        return paths, p / p.sum(1, keepdims=True)
+    def __call__(self, x: np.ndarray, velocity: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Returns (paths, chances):
+          paths:   offsets from each car's position now: cars x modes x HORIZON x 2
+          chances: cars x modes, adding up to 1 for each car
+        """
+        w = self.weights
+        hidden = (x[:, :self.inputs] - w["mean"]) / w["std"]  # a net trained without history ignores those columns
 
+        layer_names = sorted(name for name in w if name.startswith("W"))  # W0, W1, ...
+        for name in layer_names[:-1]:
+            bias = w["b" + name[1:]]
+            hidden = np.maximum(hidden @ w[name] + bias, 0)  # a layer, then ReLU (negatives become 0)
+        last = layer_names[-1]
+        out = hidden @ w[last] + w["b" + last[1:]]
+
+        # The first modes x HORIZON x 2 outputs are the paths: how each differs from keeping the same velocity.
+        m = self.modes
+        path_numbers = m * HORIZON * 2
+        paths = out[:, :path_numbers].reshape(-1, m, HORIZON, 2) * SCALE
+        paths = paths + constant_velocity(velocity)[:, None]
+
+        # The last `modes` outputs are the chances, before softmax.
+        scores = out[:, path_numbers:]
+        exp = np.exp(scores - scores.max(1, keepdims=True))  # softmax (minus the max so exp can't overflow)
+        chances = exp / exp.sum(1, keepdims=True)
+        return paths, chances
+
+
+# ---------------------------------------------------------------------------------------------
+# Training
+# ---------------------------------------------------------------------------------------------
 
 def train(args) -> None:
-    import torch as th
+    import torch as th  # loads slowly, so only when training
+
     data = np.load(args.data / "data.npz")
-    x, y, vel = data["x"], data["y"], data["vel"]
-    has_history = "history" in data
-    if args.history and not has_history:
+    x, future, velocity = data["x"], data["y"], data["vel"]
+    data_has_history = "history" in data
+    if args.history and not data_has_history:
         raise SystemExit("--history needs data collected with history")
-    if has_history and not args.history:
-        x = x[:, :-HISTORY_FEATURES]
-    MODES = args.modes
-    residual = (y - constant_velocity(vel)) / SCALE  # what to learn: how the path differs from keeping on
-    order = np.random.default_rng(0).permutation(len(x))  # the same held-out examples for every seed
+    if data_has_history and not args.history:
+        x = x[:, :-HISTORY_FEATURES]  # drop the history numbers
+    modes = args.modes
+
+    # What the net learns: how each path differs from keeping the same velocity (scaled down by SCALE).
+    target = (future - constant_velocity(velocity)) / SCALE
+
+    # Hold out 10% of the examples to check the net. The same 10% for every seed.
+    order = np.random.default_rng(0).permutation(len(x))
     rng = np.random.default_rng(args.seed)
     th.manual_seed(args.seed)
-    val, tr = order[: len(x) // 10], order[len(x) // 10:]
-    mean, std = x[tr].mean(0), x[tr].std(0) + 1e-6
-    sizes = [x.shape[1]] + [args.hidden] * args.layers + [MODES * HORIZON * 2 + MODES]
+    held_out, training = order[: len(x) // 10], order[len(x) // 10:]
+
+    # Scale every input to mean 0 and spread 1 (using the training examples only).
+    mean = x[training].mean(0)
+    std = x[training].std(0) + 1e-6
+
+    # The net: layers of `hidden` units with ReLU between, and a last layer with the paths and chances.
+    sizes = [x.shape[1]] + [args.hidden] * args.layers + [modes * HORIZON * 2 + modes]
     layers = []
-    for a, b in zip(sizes, sizes[1:]):
-        layers += [th.nn.Linear(a, b), th.nn.ReLU()]
-    net = th.nn.Sequential(*layers[:-1])
-    xt, rt = th.tensor((x - mean) / std), th.tensor(residual)
-    opt = th.optim.Adam(net.parameters(), lr=1e-3)
+    for size_in, size_out in zip(sizes, sizes[1:]):
+        layers += [th.nn.Linear(size_in, size_out), th.nn.ReLU()]
+    net = th.nn.Sequential(*layers[:-1])  # no ReLU after the last layer
+
+    inputs = th.tensor((x - mean) / std)
+    targets = th.tensor(target)
+    optimizer = th.optim.Adam(net.parameters(), lr=1e-3)
     started = time.time()
 
-    def losses(idx):
-        out = net(xt[idx])
-        paths = out[:, :MODES * HORIZON * 2].reshape(-1, MODES, HORIZON, 2)
-        err = (paths - rt[idx][:, None]).norm(dim=3).mean(dim=2)  # examples x MODES
-        best = err.argmin(dim=1)
-        return err.gather(1, best[:, None]).mean(), th.nn.functional.cross_entropy(out[:, MODES * HORIZON * 2:], best)
+    def losses(examples):
+        """(path_loss, chance_loss) for these examples.
+
+        path_loss:   how far off the best of the paths is (only the best path learns: "winner takes all")
+        chance_loss: how well the chances pick out that best path
+        """
+        out = net(inputs[examples])
+        paths = out[:, :modes * HORIZON * 2].reshape(-1, modes, HORIZON, 2)
+        error = (paths - targets[examples][:, None]).norm(dim=3).mean(dim=2)  # examples x modes
+        best = error.argmin(dim=1)
+        path_loss = error.gather(1, best[:, None]).mean()
+        chance_loss = th.nn.functional.cross_entropy(out[:, modes * HORIZON * 2:], best)
+        return path_loss, chance_loss
 
     for epoch in range(1, args.epochs + 1):
         net.train()
-        for batch in np.array_split(rng.permutation(tr), max(1, len(tr) // 256)):
-            path_loss, mode_loss = losses(th.tensor(batch))
-            opt.zero_grad()
-            (path_loss + 0.1 * mode_loss).backward()
-            opt.step()
+        batches = np.array_split(rng.permutation(training), max(1, len(training) // 256))  # about 256 each
+        for batch in batches:
+            path_loss, chance_loss = losses(th.tensor(batch))
+            optimizer.zero_grad()
+            (path_loss + 0.1 * chance_loss).backward()
+            optimizer.step()
+
         net.eval()
         with th.no_grad():
-            path_loss, mode_loss = losses(th.tensor(val))
-        print(f"  epoch {epoch}: held-out best-path error {path_loss.item() * SCALE:.3f} m, mode loss {mode_loss.item():.3f} "
-              f"({time.time() - started:.0f}s)", flush=True)
+            path_loss, chance_loss = losses(th.tensor(held_out))
+        print(f"  epoch {epoch}: held-out best-path error {path_loss.item() * SCALE:.3f} m, "
+              f"mode loss {chance_loss.item():.3f} ({time.time() - started:.0f}s)", flush=True)
 
-    out_dir = FOLDER / (f"{datetime.now():%Y%m%d_%H%M%S}_net_{args.layers}x{args.hidden}_modes{MODES}"
-                        f"{'_history' if args.history else ''}_epochs{args.epochs}{f'_seed{args.seed}' if args.seed else ''}")
+    # Save the weights for PathNet.
+    name = f"{datetime.now():%Y%m%d_%H%M%S}_net_{args.layers}x{args.hidden}_modes{modes}"
+    if args.history:
+        name += "_history"
+    name += f"_epochs{args.epochs}"
+    if args.seed:
+        name += f"_seed{args.seed}"
+    out_dir = FOLDER / name
     out_dir.mkdir(parents=True)
+
     weights = dict(mean=mean, std=std)
-    for k, m in enumerate(m for m in net if isinstance(m, th.nn.Linear)):
-        weights[f"W{k}"] = m.weight.detach().numpy().T
-        weights[f"b{k}"] = m.bias.detach().numpy()
+    linear_layers = [layer for layer in net if isinstance(layer, th.nn.Linear)]
+    for k, layer in enumerate(linear_layers):
+        weights[f"W{k}"] = layer.weight.detach().numpy().T
+        weights[f"b{k}"] = layer.bias.detach().numpy()
     np.savez(out_dir / "net.npz", **weights)
-    pn = PathNet.load(out_dir / "net.npz")
-    paths, p = pn(x[val], vel[val])
-    err = np.linalg.norm(paths - y[val][:, None], axis=3)  # examples x MODES x HORIZON
-    best = err.mean(2).argmin(1)
-    likely = p.argmax(1)
-    rows = np.arange(len(val))
-    result = (f"held-out examples: best of {MODES} paths ADE {err[rows, best].mean():.2f} m, FDE {err[rows, best, -1].mean():.2f} m; "
-              f"most likely path ADE {err[rows, likely].mean():.2f} m; constant velocity ADE "
-              f"{np.linalg.norm(constant_velocity(vel[val]) - y[val], axis=2).mean():.2f} m ({HORIZON} s)")
+
+    result = held_out_result(PathNet.load(out_dir / "net.npz"), x[held_out], future[held_out], velocity[held_out])
     print(result, "->", out_dir)
-    (out_dir / "train.json").write_text(json.dumps(dict(data=str(args.data), epochs=args.epochs, hidden=args.hidden,
-                                                        layers=args.layers, modes=MODES, history=args.history, seed=args.seed,
-                                                        horizon=HORIZON, result=result), indent=1))
+    saved = dict(data=str(args.data), epochs=args.epochs, hidden=args.hidden, layers=args.layers, modes=modes,
+                 history=args.history, seed=args.seed, horizon=HORIZON, result=result)
+    (out_dir / "train.json").write_text(json.dumps(saved, indent=1))
     write_about(out_dir, args.change, args.hypothesis, result=result)
 
 
+def held_out_result(net: PathNet, x, future, velocity) -> str:
+    """One line on how far off the saved net's guesses are on the held-out examples."""
+    paths, chances = net(x, velocity)
+    error = np.linalg.norm(paths - future[:, None], axis=3)  # examples x modes x HORIZON
+    best = error.mean(2).argmin(1)  # each example's best path
+    likeliest = chances.argmax(1)  # each example's most likely path
+    rows = np.arange(len(x))
+    constant_velocity_error = np.linalg.norm(constant_velocity(velocity) - future, axis=2).mean()
+    return (f"held-out examples: best of {net.modes} paths ADE {error[rows, best].mean():.2f} m, "
+            f"FDE {error[rows, best, -1].mean():.2f} m; most likely path ADE {error[rows, likeliest].mean():.2f} m; "
+            f"constant velocity ADE {constant_velocity_error:.2f} m ({HORIZON} s)")
+
+
+# ---------------------------------------------------------------------------------------------
+# Scoring
+# ---------------------------------------------------------------------------------------------
+
 def score(args) -> None:
     net = PathNet.load(args.model / "net.npz")
-    model, rng = ego_model(), np.random.default_rng(1)
+    model = load_dqn_driver()
+    rng = np.random.default_rng(1)
     env = gym.make(config.ENV_ID, config=config.ENV_CONFIG)
-    rows = []  # per car-prediction: errors and whether it braked or changed lane
+
+    # For every guess about a car near ours: the errors, the chances, and whether the car braked or changed lane.
+    per_road = []
     for layout in range(SCORE_SEED, SCORE_SEED + args.episodes):
-        ep = drive(layout, env, model, rng)
-        x, y, vel = samples(ep)
+        episode = drive(layout, env, model, rng)
+        x, future, velocity = samples(episode)
         if not len(x):
             continue
-        T = len(ep["x"]) - HORIZON + 1
-        cars = ep["pos"].shape[1]
-        ego_x = np.repeat(ep["ego"][:T, 0], cars)
-        near = np.abs(ep["pos"][:T, :, 0].reshape(-1) - ego_x) < NEAR
-        speed_now = np.linalg.norm(vel, axis=1)
-        moved = (np.abs(y[:, 2, 1]) > 2) | (np.linalg.norm(y[:, 2] - y[:, 1], axis=1) < speed_now - 2)
-        paths, p = net(x, vel)
-        err = np.linalg.norm(paths - y[:, None], axis=3)
-        cv = np.linalg.norm(constant_velocity(vel) - y, axis=2)
-        rows.append(dict(err=err[near], p=p[near], cv=cv[near], moved=moved[near]))
-    err = np.concatenate([r["err"] for r in rows])
-    p = np.concatenate([r["p"] for r in rows])
-    cv = np.concatenate([r["cv"] for r in rows])
-    moved = np.concatenate([r["moved"] for r in rows])
-    n = np.arange(len(err))
-    lines = [f"{len(err):,} car-predictions within {NEAR:.0f} m of ours on layouts {SCORE_SEED:,} to "
-             f"{SCORE_SEED + args.episodes - 1:,}; {moved.mean():.0%} braked by over 2 m/s or moved over 2 m sideways within 3 s"]
-    for h in (3, HORIZON):
-        best = err[:, :, :h].mean(2).argmin(1)
-        likely = p.argmax(1)
-        for name, mask in (("all", np.ones(len(err), bool)), ("braked or changed lane", moved)):
-            lines.append(f"{h} s, {name}: best of {net.modes} ADE {err[n, best, :h][mask].mean():.2f} / FDE {err[n, best, h - 1][mask].mean():.2f} m; "
-                         f"most likely ADE {err[n, likely, :h][mask].mean():.2f} / FDE {err[n, likely, h - 1][mask].mean():.2f} m; "
-                         f"constant velocity ADE {cv[:, :h][mask].mean():.2f} / FDE {cv[:, h - 1][mask].mean():.2f} m")
+
+        seconds = len(episode["x"]) - HORIZON + 1
+        cars = episode["pos"].shape[1]
+        our_x = np.repeat(episode["ego"][:seconds, 0], cars)  # lined up with the examples (second by second, car by car)
+        near = np.abs(episode["pos"][:seconds, :, 0].reshape(-1) - our_x) < NEAR
+
+        # "Braked or changed lane" within 3 s: moved over 2 m sideways, or went over 2 m less in
+        # the third second than its speed at the start.
+        speed_now = np.linalg.norm(velocity, axis=1)
+        moved_sideways = np.abs(future[:, 2, 1]) > 2
+        third_second = np.linalg.norm(future[:, 2] - future[:, 1], axis=1)
+        braked = third_second < speed_now - 2
+        braked_or_changed = moved_sideways | braked
+
+        paths, chances = net(x, velocity)
+        error = np.linalg.norm(paths - future[:, None], axis=3)  # examples x modes x HORIZON
+        cv_error = np.linalg.norm(constant_velocity(velocity) - future, axis=2)  # examples x HORIZON
+        per_road.append(dict(err=error[near], p=chances[near], cv=cv_error[near], moved=braked_or_changed[near]))
+
+    error = np.concatenate([r["err"] for r in per_road])
+    chances = np.concatenate([r["p"] for r in per_road])
+    cv_error = np.concatenate([r["cv"] for r in per_road])
+    braked_or_changed = np.concatenate([r["moved"] for r in per_road])
+    rows = np.arange(len(error))
+
+    lines = [f"{len(error):,} car-predictions within {NEAR:.0f} m of ours on layouts {SCORE_SEED:,} to "
+             f"{SCORE_SEED + args.episodes - 1:,}; {braked_or_changed.mean():.0%} braked by over 2 m/s or moved "
+             f"over 2 m sideways within 3 s"]
+    for h in (3, HORIZON):  # first 3 seconds, then all 6
+        best = error[:, :, :h].mean(2).argmin(1)
+        likeliest = chances.argmax(1)
+        for name, mask in (("all", np.ones(len(error), bool)), ("braked or changed lane", braked_or_changed)):
+            best_ade = error[rows, best, :h][mask].mean()
+            best_fde = error[rows, best, h - 1][mask].mean()
+            likely_ade = error[rows, likeliest, :h][mask].mean()
+            likely_fde = error[rows, likeliest, h - 1][mask].mean()
+            cv_ade = cv_error[:, :h][mask].mean()
+            cv_fde = cv_error[:, h - 1][mask].mean()
+            lines.append(f"{h} s, {name}: best of {net.modes} ADE {best_ade:.2f} / FDE {best_fde:.2f} m; "
+                         f"most likely ADE {likely_ade:.2f} / FDE {likely_fde:.2f} m; "
+                         f"constant velocity ADE {cv_ade:.2f} / FDE {cv_fde:.2f} m")
+
     print("\n".join(lines))
     (args.model / f"score_n{args.episodes}.txt").write_text("\n".join(lines) + "\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = parser.add_subparsers(required=True)
-    p = sub.add_parser("collect")
-    p.add_argument("--episodes", type=int, default=2000)
-    p.set_defaults(func=collect)
-    p = sub.add_parser("train")
-    p.add_argument("data", type=Path)
-    p.add_argument("--epochs", type=int, default=15)
-    p.add_argument("--hidden", type=int, default=256)
-    p.add_argument("--layers", type=int, default=2)
-    p.add_argument("--modes", type=int, default=MODES, help="Paths per car.")
-    p.add_argument("--seed", type=int, default=0, help="Starting weights and example order.")
-    p.add_argument("--history", action="store_true", help="Also use the last second's change (data must have it).")
-    p.set_defaults(func=train)
-    p = sub.add_parser("score")
-    p.add_argument("model", type=Path)
-    p.add_argument("--episodes", type=int, default=100)
-    p.set_defaults(func=score)
+    commands = parser.add_subparsers(required=True)
+
+    command = commands.add_parser("collect")
+    command.add_argument("--episodes", type=int, default=2000)
+    command.set_defaults(func=collect)
+
+    command = commands.add_parser("train")
+    command.add_argument("data", type=Path)
+    command.add_argument("--epochs", type=int, default=15)
+    command.add_argument("--hidden", type=int, default=256)
+    command.add_argument("--layers", type=int, default=2)
+    command.add_argument("--modes", type=int, default=MODES, help="Paths per car.")
+    command.add_argument("--seed", type=int, default=0, help="Starting weights and example order.")
+    command.add_argument("--history", action="store_true", help="Also use the last second's change (data must have it).")
+    command.set_defaults(func=train)
+
+    command = commands.add_parser("score")
+    command.add_argument("model", type=Path)
+    command.add_argument("--episodes", type=int, default=100)
+    command.set_defaults(func=score)
+
     for name in ("collect", "train"):
-        sub.choices[name].add_argument("--hypothesis", required=True, help="Why this run. Goes in about.txt.")
-        sub.choices[name].add_argument("--change", required=True, help="What this run is. Goes in about.txt.")
+        commands.choices[name].add_argument("--hypothesis", required=True, help="Why this run. Goes in about.txt.")
+        commands.choices[name].add_argument("--change", required=True, help="What this run is. Goes in about.txt.")
+
     args = parser.parse_args()
     args.func(args)
 
