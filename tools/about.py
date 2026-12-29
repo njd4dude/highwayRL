@@ -19,22 +19,46 @@ import config
 
 ABOUT_FILE = "about.txt"
 
+# Text patterns. Each one has an example of what it matches.
+
+# An aside in brackets, with the space before it, even with one more bracket
+# inside: " (on 48 roads (seed 0))".
+ASIDE_IN_BRACKETS = re.compile(r"\s*\([^()]*(\([^()]*\)[^()]*)*\)")
+
+# Where a sentence ends: after ". " ": " or "; " when the next word starts with a
+# capital letter, a digit or a backtick, or at any "; ".
+SENTENCE_END = re.compile(r"(?<=[.;:])\s+(?=[A-Z0-9`])|;\s")
+
+# A run folder's name starts with its date and time: "20261210_183135_".
+RUN_NAME = re.compile(r"^\d{8}_\d{6}_")
+
+# A run folder's name with its steps, for runs stopped by hand: "20261210_183135_dqn_65k-...".
+RUN_NAME_WITH_STEPS = re.compile(r"^\d{8}_\d{6}_[a-z]+_(\d+)k-")
+
+# One field of a run log entry: "- **Change:** some text".
+LOG_FIELD = re.compile(r"- \*\*(\w+):\*\* (.*)")
+
 
 def short(text: str, limit: int = 200) -> str:
     """The first sentence of a log field, without asides in brackets, at most `limit` characters."""
-    text = re.sub(r"\s*\([^()]*(\([^()]*\)[^()]*)*\)", "", text).strip()
-    first = re.split(r"(?<=[.;:])\s+(?=[A-Z0-9`])|;\s", text)[0].rstrip(".;: ")
-    return first if len(first) <= limit else first[:limit].rsplit(" ", 1)[0] + " ..."
+    text = ASIDE_IN_BRACKETS.sub("", text).strip()
+    first_sentence = SENTENCE_END.split(text)[0].rstrip(".;: ")
+    if len(first_sentence) <= limit:
+        return first_sentence
+    # Too long: cut at the last whole word before the limit.
+    cut = first_sentence[:limit].rsplit(" ", 1)[0]
+    return cut + " ..."
 
 
 def score_line(result: str) -> str | None:
     """`19% crashes, 1,034 m, 29.2 m/s (48 episodes)` from a log Result field."""
-    crash = re.search(r"crash_rate=(\d+)%", result)
-    distance = re.search(r"mean_distance=(\d+)m", result)
+    crash = re.search(r"crash_rate=(\d+)%", result)  # "crash_rate=19%"
+    distance = re.search(r"mean_distance=(\d+)m", result)  # "mean_distance=1034m"
     if not (crash and distance):
         return None
-    speed = re.search(r"mean_speed=([\d.]+)m/s", result)
-    episodes = re.search(r"\((\d+) episodes\)", result)
+    speed = re.search(r"mean_speed=([\d.]+)m/s", result)  # "mean_speed=29.2m/s"
+    episodes = re.search(r"\((\d+) episodes\)", result)  # "(48 episodes)"
+
     line = f"{crash.group(1)}% crashes, {int(distance.group(1)):,} m"
     if speed:
         line += f", {speed.group(1)} m/s"
@@ -56,37 +80,46 @@ def write_about(run_dir: Path, what: str, why: str, result: str | None = None,
 
 
 def log_entries() -> dict[str, dict[str, str]]:
-    """Each run's fields in the run log, by its path under runs/."""
+    """Each run's fields in the run log, by its path under runs/.
+
+    An entry starts with "### <run path>" and has lines like "- **Change:** ...".
+    """
     text = Path(config.RUN_LOG_FILE).read_text(encoding="utf-8")
     entries = {}
-    for block in re.split(r"\n### ", text)[1:]:
-        head, _, body = block.partition("\n")
-        entries[head.strip()] = dict(re.findall(r"- \*\*(\w+):\*\* (.*)", body))
+    blocks = text.split("\n### ")[1:]  # [0] is the text before the first entry
+    for block in blocks:
+        heading, _, body = block.partition("\n")
+        fields = {}
+        for name, value in LOG_FIELD.findall(body):
+            fields[name] = value
+        entries[heading.strip()] = fields
     return entries
 
 
 def about_from_log(run_dir: Path, entries: dict | None = None) -> bool:
     """Write a trained run's about.txt from its log entry. False if it has none."""
-    entries = log_entries() if entries is None else entries
+    if entries is None:
+        entries = log_entries()
     fields = entries.get(run_dir.relative_to(config.RUNS_FOLDER).as_posix())
     if not fields:
         return False
-    conclusion = fields.get("Conclusion", "")
+
     score = score_line(fields.get("Result", ""))
+    result = f"{score} in the end-of-training eval" if score else None
+    conclusion = fields.get("Conclusion", "")
+    has_conclusion = conclusion and conclusion != "TODO"
     write_about(
         run_dir,
         what=fields.get("Change", ""),
         why=fields.get("Hypothesis", ""),
-        result=f"{score} in the end-of-training eval" if score else None,
-        outcome=conclusion if conclusion and conclusion != "TODO" else None,
+        result=result,
+        outcome=conclusion if has_conclusion else None,
         more=f"Full entry: {config.RUN_LOG_FILE}",
     )
     return True
 
 
-# --- Folders that group runs ---
-
-RUN_NAME = re.compile(r"^\d{8}_\d{6}_")
+# ---------------------------------------------------------------- folders that group runs
 
 FIXED_FOLDERS = {
     "": ("Every run, split first by env, since scores from different envs don't compare.",
@@ -104,36 +137,51 @@ FIXED_FOLDERS = {
 
 def group_reward(name: str) -> str:
     """`no normalizing, -2 crash reward, 2 decisions a second` for the group `crash2_2hz`."""
-    parts = ["normalized reward" if name.startswith("norm_") else "no normalizing"]
-    for token in name.removeprefix("norm_").split("_"):
-        if match := re.fullmatch(r"crash([\d.]+)", token):
-            parts.append(f"-{match.group(1)} crash reward")
-        elif match := re.fullmatch(r"speed([\d.]+)", token):
-            parts.append(f"speed reward {match.group(1)} instead of 0.4")
-        elif match := re.fullmatch(r"right([\d.]+)", token):
-            parts.append(f"right-lane reward {match.group(1)} instead of 0.1")
-        elif match := re.fullmatch(r"(\d+)hz", token):
-            parts.append(f"{match.group(1)} decisions a second instead of 1")
+    if name.startswith("norm_"):
+        parts = ["normalized reward"]
+    else:
+        parts = ["no normalizing"]
+
+    for piece in name.removeprefix("norm_").split("_"):
+        crash = re.fullmatch(r"crash([\d.]+)", piece)  # "crash2"
+        speed = re.fullmatch(r"speed([\d.]+)", piece)  # "speed0.8"
+        right = re.fullmatch(r"right([\d.]+)", piece)  # "right0"
+        rate = re.fullmatch(r"(\d+)hz", piece)  # "2hz"
+        if crash:
+            parts.append(f"-{crash.group(1)} crash reward")
+        elif speed:
+            parts.append(f"speed reward {speed.group(1)} instead of 0.4")
+        elif right:
+            parts.append(f"right-lane reward {right.group(1)} instead of 0.1")
+        elif rate:
+            parts.append(f"{rate.group(1)} decisions a second instead of 1")
         else:
-            parts.append(token)
+            parts.append(piece)
     return ", ".join(parts)
 
 
-def _steps(run_dir: Path) -> int:
+def steps_trained(run_dir: Path) -> int:
     """Steps trained, from run.txt, or from the name (`65k`) for runs stopped by hand."""
-    found = re.search(r"^total_steps: (\d+)$", (run_dir / "run.txt").read_text(encoding="utf-8"), re.M)
-    if found:
-        return int(found.group(1))
-    named = re.match(r"^\d{8}_\d{6}_[a-z]+_(\d+)k-", run_dir.name)
-    return int(named.group(1)) * 1000 if named else 0
+    run_log = (run_dir / "run.txt").read_text(encoding="utf-8")
+    for line in run_log.splitlines():
+        found = re.fullmatch(r"total_steps: (\d+)", line)
+        if found:
+            return int(found.group(1))
+    named = RUN_NAME_WITH_STEPS.match(run_dir.name)
+    if named:
+        return int(named.group(1)) * 1000
+    return 0
 
 
-def _runs_in(folder: Path) -> list[Path]:
+def runs_in(folder: Path) -> list[Path]:
     """Every trained run under a folder, oldest first (names start with the date)."""
-    return sorted((txt.parent for txt in folder.rglob("run.txt")), key=lambda run: run.name)
+    runs = []
+    for run_log in folder.rglob("run.txt"):
+        runs.append(run_log.parent)
+    return sorted(runs, key=lambda run: run.name)
 
 
-def _what(run_dir: Path) -> str:
+def what_line(run_dir: Path) -> str:
     """The What line of a run's about.txt, without `What: `."""
     about = run_dir / ABOUT_FILE
     if about.is_file():
@@ -143,7 +191,7 @@ def _what(run_dir: Path) -> str:
     return ""
 
 
-def _setting_phrase(key: str, value) -> str:
+def setting_in_words(key: str, value) -> str:
     """`10% exploration` for one setting a branch changes."""
     if key == "starts":
         if value is None:
@@ -152,64 +200,118 @@ def _setting_phrase(key: str, value) -> str:
         what = "pre-crash starts" if kind == "precrash" else "hard layouts"
         return f"{percent}% of episodes from {what} of the {label} run"
     if key == "teacher":
-        return f"trained on corrected crashes ({value})" if value else "no corrected crashes"
-    phrases = {
-        "learning_rate": lambda v: f"learning rate {v:g}",
-        "learning_rate_final": lambda v: f"learning rate falling to {v:g}",
-        "gamma": lambda v: f"gamma {v:g}",
-        "exploration_final_eps": lambda v: f"{v:.0%} exploration",
-        "exploration_fraction": lambda v: f"exploration falling over the first {v:.0%} of steps",
-        "target_update_interval": lambda v: f"target updates every {v} steps",
-        "buffer_size": lambda v: f"{v:,} replay buffer",
-        "collision_reward": lambda v: f"{v:g} crash reward",
-        "right_lane_reward": lambda v: f"right-lane reward {v:g}",
-        "high_speed_reward": lambda v: f"speed reward {v:g}",
-        "normalize_reward": lambda v: "normalized reward" if v else "no normalizing",
-        "policy_frequency": lambda v: f"{v} decisions a second",
-        "action": lambda v: "target speeds " + ", ".join(f"{s:g}" for s in v.get("target_speeds", [])),
-    }
-    return phrases[key](value) if key in phrases and value is not None else f"{key} {value}"
+        if value:
+            return f"trained on corrected crashes ({value})"
+        return "no corrected crashes"
+    if value is None:
+        return f"{key} {value}"
+
+    if key == "learning_rate":
+        return f"learning rate {value:g}"
+    if key == "learning_rate_final":
+        return f"learning rate falling to {value:g}"
+    if key == "gamma":
+        return f"gamma {value:g}"
+    if key == "exploration_final_eps":
+        return f"{value:.0%} exploration"
+    if key == "exploration_fraction":
+        return f"exploration falling over the first {value:.0%} of steps"
+    if key == "target_update_interval":
+        return f"target updates every {value} steps"
+    if key == "buffer_size":
+        return f"{value:,} replay buffer"
+    if key == "collision_reward":
+        return f"{value:g} crash reward"
+    if key == "right_lane_reward":
+        return f"right-lane reward {value:g}"
+    if key == "high_speed_reward":
+        return f"speed reward {value:g}"
+    if key == "normalize_reward":
+        return "normalized reward" if value else "no normalizing"
+    if key == "policy_frequency":
+        return f"{value} decisions a second"
+    if key == "action":
+        speeds = []
+        for speed in value.get("target_speeds", []):
+            speeds.append(f"{speed:g}")
+        return "target speeds " + ", ".join(speeds)
+    return f"{key} {value}"
 
 
 def branch_changes(base: dict, settings: dict) -> list[str]:
     """What a branch's settings change from its chain's base settings, in words."""
     from rl.train import BRANCH_HYPERPARAMETERS  # loads torch, so only when needed
 
-    changes = [_setting_phrase(key, settings.get(key)) for key in ("starts", "teacher")
-               if settings.get(key) != base.get(key)]
-    changes += [_setting_phrase(key, settings.get(key)) for key in BRANCH_HYPERPARAMETERS
-                if settings.get(key) != base.get(key)]
-    old, new = base["env_config"], settings["env_config"]
-    changes += [_setting_phrase(key, new.get(key)) for key in sorted(set(old) | set(new)) if old.get(key) != new.get(key)]
+    changes = []
+    for key in ("starts", "teacher"):
+        if settings.get(key) != base.get(key):
+            changes.append(setting_in_words(key, settings.get(key)))
+    for key in BRANCH_HYPERPARAMETERS:
+        if settings.get(key) != base.get(key):
+            changes.append(setting_in_words(key, settings.get(key)))
+
+    old_env, new_env = base["env_config"], settings["env_config"]
+    for key in sorted(set(old_env) | set(new_env)):
+        if old_env.get(key) != new_env.get(key):
+            changes.append(setting_in_words(key, new_env.get(key)))
     return changes
 
 
-def _folder_lines(folder: Path) -> list[str] | None:
+def chain_lines(folder: Path, runs: list[Path], count: str) -> list[str]:
+    """about.txt for a chain folder: a run and the runs resumed from it."""
+    first = runs[0]
+    furthest = max(runs, key=steps_trained)
+    starts_with = f"Starts with: {first.name}"
+    if what_line(first):
+        starts_with += f" ({what_line(first)})"
+    lines = [
+        f"A chain: a run and the runs resumed from it ({count}), so TensorBoard on this folder shows one line of training from step 0.",
+        starts_with,
+    ]
+    if furthest != first:
+        lines.append(f"Furthest: {furthest.name}, {steps_trained(furthest):,} steps")
+
+    has_branch_folders = False
+    for child in folder.iterdir():
+        if child.is_dir() and not RUN_NAME.match(child.name):
+            has_branch_folders = True
+    if has_branch_folders:
+        lines.append("base/ holds runs with the first run's settings; each other folder, runs resumed with settings changed from base/.")
+    return lines
+
+
+def branch_lines(folder: Path, runs: list[Path], count: str) -> list[str]:
+    """about.txt for a folder inside a chain: base/, or a branch with changed settings."""
+    if folder.name == "base":
+        return [f"Runs with the chain's first settings ({count}).", "Each run's about.txt says what it tested."]
+
+    from rl.train import run_settings  # loads torch, so only when needed
+
+    base_settings = run_settings(runs_in(folder.parent / "base")[0])
+    changes = branch_changes(base_settings, run_settings(runs[0]))
+    changes_text = ", ".join(changes) or "none found"
+    return [f"Runs resumed with settings changed from the chain's base/ ({count}): {changes_text}.",
+            "Each run's about.txt says what it tested."]
+
+
+def folder_about_lines(folder: Path) -> list[str] | None:
     """The about.txt lines for a folder that groups runs, or None if it isn't one."""
-    rel = folder.relative_to(config.RUNS_FOLDER).as_posix() if folder != Path(config.RUNS_FOLDER) else ""
-    if rel in FIXED_FOLDERS:
-        return list(FIXED_FOLDERS[rel])
-    runs = _runs_in(folder)
+    if folder == Path(config.RUNS_FOLDER):
+        path_in_runs = ""
+    else:
+        path_in_runs = folder.relative_to(config.RUNS_FOLDER).as_posix()
+    if path_in_runs in FIXED_FOLDERS:
+        return list(FIXED_FOLDERS[path_in_runs])
+
+    runs = runs_in(folder)
     if not runs:
         return None
-    count = f"{len(runs)} run{'s' if len(runs) != 1 else ''}"
-    if folder.name.endswith("_chain"):
-        first, last = runs[0], max(runs, key=_steps)
-        lines = [f"A chain: a run and the runs resumed from it ({count}), so TensorBoard on this folder shows one line of training from step 0.",
-                 f"Starts with: {first.name}" + (f" ({_what(first)})" if _what(first) else "")]
-        if last != first:
-            lines.append(f"Furthest: {last.name}, {_steps(last):,} steps")
-        if any(child.is_dir() and not RUN_NAME.match(child.name) for child in folder.iterdir()):
-            lines.append("base/ holds runs with the first run's settings; each other folder, runs resumed with settings changed from base/.")
-        return lines
-    if folder.parent.name.endswith("_chain"):
-        if folder.name == "base":
-            return [f"Runs with the chain's first settings ({count}).", "Each run's about.txt says what it tested."]
-        from rl.train import run_settings  # loads torch, so only when needed
+    count = f"{len(runs)} run" if len(runs) == 1 else f"{len(runs)} runs"
 
-        changes = branch_changes(run_settings(_runs_in(folder.parent / "base")[0]), run_settings(runs[0]))
-        return [f"Runs resumed with settings changed from the chain's base/ ({count}): " + (", ".join(changes) or "none found") + ".",
-                "Each run's about.txt says what it tested."]
+    if folder.name.endswith("_chain"):
+        return chain_lines(folder, runs, count)
+    if folder.parent.name.endswith("_chain"):
+        return branch_lines(folder, runs, count)
     if folder.parent.name in ("fast_highway", "highway_v0"):
         return [f"Reward group: {group_reward(folder.name)} ({count}).",
                 "Reward curves only compare between runs with the same reward, so they're grouped by it. "
@@ -217,14 +319,26 @@ def _folder_lines(folder: Path) -> list[str] | None:
     return None
 
 
+def is_run_or_inside_one(folder: Path, root: Path) -> bool:
+    for part in folder.relative_to(root).parts:
+        if RUN_NAME.match(part):
+            return True
+    return False
+
+
 def describe_folders() -> int:
     """Write about.txt in every folder that groups runs. Returns how many."""
     root = Path(config.RUNS_FOLDER)
+    folders = [root]
+    for path in sorted(root.rglob("*")):
+        if path.is_dir():
+            folders.append(path)
+
     written = 0
-    for folder in [root, *sorted(path for path in root.rglob("*") if path.is_dir())]:
-        if RUN_NAME.match(folder.name) or any(RUN_NAME.match(part) for part in folder.relative_to(root).parts):
-            continue  # a run, or a folder inside one
-        lines = _folder_lines(folder)
+    for folder in folders:
+        if is_run_or_inside_one(folder, root):
+            continue
+        lines = folder_about_lines(folder)
         if lines:
             (folder / ABOUT_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
             written += 1
@@ -233,7 +347,8 @@ def describe_folders() -> int:
 
 def main():
     entries = log_entries()
-    written = missing = 0
+    written = 0
+    missing = 0
     for path in sorted(entries):
         run_dir = Path(config.RUNS_FOLDER, path)
         if not run_dir.is_dir():
