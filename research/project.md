@@ -8,10 +8,17 @@ What the loop must know that the code doesn't say.
 - Names: say Forecaster, Planner, Oracle, DQN driver, Plan viewer. Never "old/new planner".
 - The user ranks by **crashes first, then distance**. "0 crashes" means 0 on each of the 3 Forecasters. Report crashes per Forecaster (like 0/0/0), never added up as "3,000 drives".
 
+## Past experiments: check before testing an idea
+
+- `research/notebook.jsonl`: the loop's own experiments, plus the zero-crash milestones (entries 1-8).
+- `research/history.md`: **every Planner and Oracle run from before the loop** (55 runs, 100+ roads each), with settings, crashes, distance and lane moves. Before picking an idea, search it for the same option (like `--room`, `--margin-x`, `--drift`, `--depth`). If it was tried, say what happened there in the prediction, and only re-test it if the setup around it has changed enough to matter. These rows used other roads, road counts and Forecasters: history to learn from, never the score to beat.
+- `docs/EXPERIMENTS.md` (Findings section) and `docs/RUN_LOG.md`: the DQN driver's experiments. Rarely relevant to Planner ideas, but read the Findings before an idea about rewards, braking or passing.
+- Every run folder under `runs/fast_highway/path_planner/` and `runs/fast_highway/lookahead/` has `results.json` with every road's moves, for a closer look or a Plan viewer video.
+
 ## How to add an idea to the Planner
 
 - Add it as a new command-line option that is **off by default**, so the best setup's results don't change (the sanity check proves it).
-- Add its folder-name suffix next to the others in `main()` and a line to the docstring.
+- Add its folder-name part in `run_folder_name()` and a line to the docstring.
 - Pass it to the judge as Planner flags after `--`, on top of the best setup's flags.
 - Use `research/judge.py smoke` (5 roads) to check it runs before spending 7 minutes on screen.
 
