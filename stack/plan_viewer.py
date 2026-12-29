@@ -73,7 +73,7 @@ def plan_path(sim, paths, moves, args) -> dict:
     for move in moves:
         for pos in ego.drive(move, fpd):
             planned.append(pos.copy())
-            if hit is None and pp.blocked(pos, paths, frame, args.margin_x, args.margin_y):
+            if hit is None and pp.too_close(pos, paths, frame, args.margin_x, args.margin_y):
                 hit = frame
             frame += 1
     if len(moves) == args.depth and hit is None and args.tail:
@@ -84,7 +84,7 @@ def plan_path(sim, paths, moves, args) -> dict:
             for _ in range(args.tail):
                 for pos in ego.drive(fallback, fpd):
                     tail.append(pos.copy())
-                    if tail_hit is None and pp.blocked(pos, paths, f, args.margin_x, args.margin_y):
+                    if tail_hit is None and pp.too_close(pos, paths, f, args.margin_x, args.margin_y):
                         tail_hit = f
                     f += 1
             if tail_hit is None:
@@ -107,7 +107,7 @@ def measure(sim, paths, cars, probs, seq, args, weights, hard=None) -> dict:
     ego = pp.Ego(sim)
     route, hit, room = [ego.car.position.copy()], None, {}
     no_brake = False
-    keep = paths[:, 0, 0] > ego.car.position[0] - pp.LENGTH
+    keep = paths[:, 0, 0] > ego.car.position[0] - pp.CAR_LENGTH
     front, who = paths[keep], [(int(c), float(p), False) for c, p in zip(cars[keep], probs[keep])]
     if hard is not None and len(hard):
         others = [v for v in sim.road.vehicles if v is not sim.vehicle]
@@ -118,11 +118,11 @@ def measure(sim, paths, cars, probs, seq, args, weights, hard=None) -> dict:
     for i, m in enumerate(seq):
         for pos in ego.drive(m, fpd):
             f = len(route) - 1
-            if hit is None and pp.blocked(pos, paths, f, args.margin_x, args.margin_y):
+            if hit is None and pp.too_close(pos, paths, f, args.margin_x, args.margin_y):
                 hit = f
             if getattr(args, "room", 0) and f < paths.shape[1]:
                 d = np.abs(paths[:, f] - pos)
-                short = np.clip(args.room - (d[:, 0] - pp.LENGTH), 0, None) * (d[:, 1] < pp.WIDTH + args.margin_y)
+                short = np.clip(args.room - (d[:, 0] - pp.CAR_LENGTH), 0, None) * (d[:, 1] < pp.CAR_WIDTH + args.margin_y)
                 per_car = np.bincount(cars, short * probs) if weights is not None else None
                 if per_car is not None and per_car.max() > 0:
                     c = int(per_car.argmax())
@@ -144,7 +144,7 @@ def braking_blocker(ego, front, who, frame, args):
     state = ego.save()
     for _ in range(args.depth - 1 + args.tail):
         for pos in ego.drive(pp.SLOWER, pp.frames_per_decision()):
-            if pp.blocked(pos, front, frame, args.margin_x, args.margin_y):
+            if pp.too_close(pos, front, frame, args.margin_x, args.margin_y):
                 ego.load(state)
                 return who[blocker(front, pos, frame, args)]
             frame += 1
@@ -168,7 +168,7 @@ def explain(sim, paths, cars, probs, moves, plan, args, weights=None, hard=None)
     pad = lambda seq: seq + [pp.IDLE] * (args.depth - len(seq) + args.tail)
     chosen = measure(sim, paths, cars, probs, pad(list(moves)), args, weights, hard)
     turned_down = []
-    for move in ego.moves():
+    for move in ego.allowed_moves():
         if move == moves[0]:
             continue
         ego.load(start)
@@ -201,14 +201,14 @@ def explain(sim, paths, cars, probs, moves, plan, args, weights=None, hard=None)
     for route in [chosen["route"]] + [t[2]["route"] for t in turned_down]:
         n = min(len(route) - 1, paths.shape[1])
         d = np.abs(paths[:, :n] - route[None, 1:n + 1])
-        near = ((d[..., 0] < pp.LENGTH + RELEVANT) & (d[..., 1] < pp.WIDTH + args.margin_y)).any(1)
+        near = ((d[..., 0] < pp.CAR_LENGTH + RELEVANT) & (d[..., 1] < pp.CAR_WIDTH + args.margin_y)).any(1)
         relevant |= set(cars[near].tolist())
     return dict(why=why, relevant=relevant, brake_block=chosen["brake_block"])
 
 
 def blocker(paths, pos, frame, args) -> int | None:
     d = np.abs(paths[:, frame] - pos)
-    near = np.where((d[:, 0] < pp.LENGTH + args.margin_x) & (d[:, 1] < pp.WIDTH + args.margin_y))[0]
+    near = np.where((d[:, 0] < pp.CAR_LENGTH + args.margin_x) & (d[:, 1] < pp.CAR_WIDTH + args.margin_y))[0]
     return int(near[0]) if len(near) else None
 
 
@@ -232,7 +232,7 @@ class View:
             self.draw()
 
     def car(self, pos, colour, fill=True, style="-", width=1.5, label=None):
-        self.ax.add_patch(Rectangle((pos[0] - pp.LENGTH / 2, pos[1] - pp.WIDTH / 2), pp.LENGTH, pp.WIDTH,
+        self.ax.add_patch(Rectangle((pos[0] - pp.CAR_LENGTH / 2, pos[1] - pp.CAR_WIDTH / 2), pp.CAR_LENGTH, pp.CAR_WIDTH,
                                     facecolor=colour if fill else "none", edgecolor=colour if not fill else "black",
                                     linestyle=style, linewidth=width, zorder=5 if fill else 6))
         if label is not None:
@@ -346,17 +346,17 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
     sim = env.unwrapped
     view = View(sim, simple)
     sim.set_record_video_wrapper(view)
-    names = pp.NAMES
+    names = pp.MOVE_NAMES
     start = max(0, episode["steps"] - last)
     distance, crashed = 0.0, False
     history = {}
     for step, recorded in enumerate(episode["actions"]):
-        paths, cars, probs, likely = pp.predicted_paths(sim, args.predict, args.min_prob, details=True,
+        paths, cars, probs, likely = pp.guessed_paths(sim, args.predict, args.min_prob, details=True,
                                                         drift=getattr(args, "drift", 0.0), history=history)
         history = pp.snapshot(sim)
         ego = pp.Ego(sim)
         weights = (cars, probs) if getattr(args, "room_prob", False) else None
-        hard = pp.hard_brakes(sim, paths, cars, args.brake_ahead) if getattr(args, "brake_ahead", 0) else None
+        hard = pp.braking_paths(sim, paths, cars, args.brake_ahead) if getattr(args, "brake_ahead", 0) else None
         value, moves = pp.plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard,
                                pp.wall_paths(paths, probs, likely, args))
         assert moves[0] == recorded, f"layout {layout} decision {step + 1}: planned {moves[0]}, recorded {recorded}"
@@ -365,7 +365,7 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
                              start=np.array([v.position for v in others]), plan=plan_path(sim, paths, moves, args))
         view.k = 0
         view.recording = step >= start
-        clear = value > pp.CRASH / 2
+        clear = value > pp.TOO_CLOSE_SCORE / 2
         hit = view.decision["plan"]["hit"]
         status = "plan stays clear" if clear else (
             f"NO CLEAR PLAN: every plan comes too close; this one stays clear for {(hit + 1) / pp.frames_per_decision():.1f} s")
@@ -373,7 +373,7 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
                         f"chose {names[recorded]}   plan: {', '.join(names[m] for m in moves)}   {status}")
         if simple:
             plain = "  then  ".join(PLAIN[m] for m in moves)
-            no_brake = clear and getattr(args, "keep_brake", False) and value < -pp.NO_BRAKE / 2
+            no_brake = clear and getattr(args, "keep_brake", False) and value < -pp.NO_BRAKE_PENALTY / 2
             caption = lambda safe: (f"Second {step + 1}   {sim.vehicle.speed:.0f} m/s   Plan: {plain}   ({safe})   "
                                     f"Does now: {PLAIN[recorded].upper()}")
             even = ", even if the car ahead brakes hard" if getattr(args, "brake_ahead", 0) else ""
@@ -416,7 +416,7 @@ def main():
 
     res = json.loads((cli.run_dir / "results.json").read_text())
     args = argparse.Namespace(**res["args"])
-    pp.init(res["env_config"], args.paths if args.predict == "paths" else None)
+    pp.start_worker(res["env_config"], args.paths if args.predict == "paths" else None)
     episodes = {e["layout"]: e for e in res["episodes"]}
     layouts = cli.layouts or [e["layout"] for e in res["episodes"] if e["crashed"]]
     out = cli.run_dir / ("plan_view_simple" if cli.simple else "plan_view")
