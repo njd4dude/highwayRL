@@ -30,6 +30,9 @@ The road is stretched across (lanes look wider than they are) so 200 m fit.
     python -m stack.plan_viewer runs/fast_highway/path_planner/<run> --layouts 2000009 2000025
 
 Writes <run>/plan_view/layout-<id>.mp4 (or plan_view_simple/), and all.mp4 if there's more than one road.
+
+Runs with --check-every are replayed one frame at a time, as they were driven: a new plan is
+shown at each whole decision and whenever the 0.2 s check made it plan again ("RE-PLANNED").
 """
 import argparse
 import json
@@ -467,29 +470,69 @@ def simple_safety_words(args, clear: bool, no_brake: bool) -> str:
 
 
 def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> list[np.ndarray]:
-    """Replay one road and return its video frames (the last `last` decisions)."""
-    env = gym.make(config.ENV_ID, render_mode="rgb_array", config=config.ENV_CONFIG)
+    """Replay one road and return its video frames (the last `last` seconds)."""
+    frames = pp.frames_per_decision()
+    check_every = getattr(args, "check_every", 0)
+    env_config = config.ENV_CONFIG
+    steps_per_second = 1
+    if check_every:  # the run stepped one frame at a time (see the Planner's drive_one_road_checking)
+        steps_per_second = frames
+        env_config = {**config.ENV_CONFIG, "policy_frequency": config.ENV_CONFIG.get("simulation_frequency", 5)}
+    env = gym.make(config.ENV_ID, render_mode="rgb_array", config=env_config)
     env.reset(seed=layout)
     sim = env.unwrapped
     view = View(sim, simple)
     sim.set_record_video_wrapper(view)
     names = pp.MOVE_NAMES
-    first_recorded_step = max(0, episode["steps"] - last)
+    first_recorded_step = max(0, len(episode["actions"]) - last * steps_per_second)
     distance = 0.0
     crashed = False
-    history = {}
+    recent = []  # snapshots, one per step: the oldest is one second ago, for history
+    moves = None
+    frames_left = 0  # with --check-every: frames until the current move's second is over
 
     for step, recorded in enumerate(episode["actions"]):
+        history = recent[0] if len(recent) == steps_per_second else {}
+        if steps_per_second == 1:
+            when = f"Second {step + 1}"
+        else:
+            when = f"{step / steps_per_second:.1f} s"
+
         # Plan exactly as the Planner did, and check it makes the same move.
-        paths, cars, probs, likely = pp.guessed_paths(sim, args.predict, args.min_prob, details=True,
-                                                      drift=getattr(args, "drift", 0.0), history=history)
-        history = pp.snapshot(sim)
+        decide = frames_left == 0 or not check_every
+        checking = check_every and not decide and (frames - frames_left) % check_every == 0
+        replanned = False
+        if decide or checking:
+            paths, cars, probs, likely = pp.guessed_paths(sim, args.predict, args.min_prob, details=True,
+                                                          drift=getattr(args, "drift", 0.0), history=history)
+            weights = (cars, probs) if getattr(args, "room_prob", False) else None
+            hard = pp.braking_paths(sim, paths, cars, args.brake_ahead) if getattr(args, "brake_ahead", 0) else None
+            walls = pp.wall_paths(paths, probs, likely, args)
+        if checking and not pp.plan_still_safe(pp.Ego(sim), paths, moves, frames_left, args, hard, walls):
+            replanned = True
+        recent.append(pp.snapshot(sim))
+        recent = recent[-steps_per_second:]
+
+        if not (decide or replanned):  # between decisions: keep going with the current move
+            assert recorded == pp.IDLE, f"layout {layout} step {step + 1}: kept going, recorded {recorded}"
+            view.recording = step >= first_recorded_step
+            env.render()
+            _obs, _reward, terminated, truncated, info = env.step(recorded)
+            frames_left -= 1
+            if (step + 1) % steps_per_second == 0:
+                distance += info["speed"]
+            crashed = info["crashed"]
+            if crashed:
+                view.caption = f"CRASHED at {when}"
+            view._capture_frame()
+            if crashed or terminated or truncated:
+                break
+            continue
+
         ego = pp.Ego(sim)
-        weights = (cars, probs) if getattr(args, "room_prob", False) else None
-        hard = pp.braking_paths(sim, paths, cars, args.brake_ahead) if getattr(args, "brake_ahead", 0) else None
-        value, moves = pp.plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard,
-                               pp.wall_paths(paths, probs, likely, args))
-        assert moves[0] == recorded, f"layout {layout} decision {step + 1}: planned {moves[0]}, recorded {recorded}"
+        value, moves = pp.plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard, walls)
+        assert moves[0] == recorded, f"layout {layout} step {step + 1}: planned {moves[0]}, recorded {recorded}"
+        frames_left = frames
 
         other_cars = [car for car in sim.road.vehicles if car is not sim.vehicle]
         view.decision = dict(paths=paths, cars=cars, probs=probs, likely=likely, args=args,
@@ -505,7 +548,9 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
         else:
             seconds_clear = (hit + 1) / pp.frames_per_decision()
             status = f"NO CLEAR PLAN: every plan comes too close; this one stays clear for {seconds_clear:.1f} s"
-        view.caption = (f"layout {layout}   decision {step + 1}   {sim.vehicle.speed:.1f} m/s   {distance:.0f} m   "
+        if replanned:
+            status = "RE-PLANNED (the plan stopped being safe)   " + status
+        view.caption = (f"layout {layout}   {when}   {sim.vehicle.speed:.1f} m/s   {distance:.0f} m   "
                         f"chose {names[recorded]}   plan: {', '.join(names[m] for m in moves)}   {status}")
 
         if simple:
@@ -513,7 +558,8 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
             no_brake = clear and getattr(args, "keep_brake", False) and value < -pp.NO_BRAKE_PENALTY / 2
 
             def caption(safety):
-                return (f"Second {step + 1}   {sim.vehicle.speed:.0f} m/s   Plan: {plain_plan}   ({safety})   "
+                again = "RE-PLANNED: the plan stopped being safe   " if replanned else ""
+                return (f"{again}{when}   {sim.vehicle.speed:.0f} m/s   Plan: {plain_plan}   ({safety})   "
                         f"Does now: {PLAIN[recorded].upper()}")
 
             view.caption = caption(simple_safety_words(args, clear, no_brake))
@@ -529,13 +575,15 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
 
         env.render()  # turns on highway-env's frame-by-frame capture
         _obs, _reward, terminated, truncated, info = env.step(recorded)
-        distance += info["speed"] / config.decisions_per_second()
+        frames_left -= 1
+        if (step + 1) % steps_per_second == 0:
+            distance += info["speed"]
         crashed = info["crashed"]
         if crashed:
             if simple:
-                view.caption = f"CRASHED in second {step + 1}"
+                view.caption = f"CRASHED at {when}"
             else:
-                view.caption = f"layout {layout}   CRASHED at decision {step + 1}   {distance:.0f} m"
+                view.caption = f"layout {layout}   CRASHED at {when}   {distance:.0f} m"
         view._capture_frame()
         if crashed or terminated or truncated:
             break
@@ -551,7 +599,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run_dir", type=Path, help="A stack/planner.py run folder.")
     parser.add_argument("--layouts", type=int, nargs="+", help="Layouts to film. Defaults to the ones it crashed on.")
-    parser.add_argument("--last", type=int, default=10, help="Decisions to show before the end.")
+    parser.add_argument("--last", type=int, default=10, help="Seconds to show before the end.")
     parser.add_argument("--simple", action="store_true",
                         help="Fewer lines: no time dots or outlines, nearby cars' forecasts only, plain-words plan.")
     cli = parser.parse_args()
