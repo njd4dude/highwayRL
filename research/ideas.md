@@ -17,6 +17,12 @@ Mark one done with the notebook entry numbers that tested it.
 
 ## Done
 
+- **Check the plan every 0.2 s** (`--check-every 1`, 2026-12-29/30, run with the judge directly, not through the loop). Between decisions, every frame: fresh guesses, and plan again at once if the current plan no longer stays clear or can no longer brake. Checked first that with a check that always passes it drives exactly like the normal Planner. Results:
+  - 2-rule Planner (`--keep-brake --brake-rank`, min-prob 0.1), full: **2/1/3 crashes (0.2%), 1,084.3 m**, against 8/12/13 (1.1%), 1,079.1 m without the check. About 8 re-plans a drive, runs about 1.7x slower.
+  - Best Planner, screen: 0 crashes, 837.2 m (842.1 without): costs 5 m where there were no crashes to prevent.
+  - Next: the 2-rule Planner with the check, plus one cheap rule to clear the last 6 crashes, could beat the best (840 m) by about 240 m at 0 crashes. Watch the 6 crash videos first (needs the Plan viewer to replay one-frame runs).
+- **Forecaster with a point every 0.2 s** (2026-12-30). Straight lines between true 1-second points miss lane changes by 0.78 m sideways (median; `research/analysis/straight_line_check.py`); a smooth curve doesn't help. So collected 0.2 s data (`collect --fine`, 20261229_234659) and trained a 30-point net (20261230_111951, same score at whole seconds, 0.15 m). On 300 fresh roads (`research/analysis/fine_check.py`), in lane changes its closest guess misses by 2.69 m sideways (median) against 2.47 m for the judge's: the miss is not seeing the lane change at all, not the corner-cutting. In the 2-rule Planner with the check: 2 crashes, 1,083 m, against 2 crashes, 1,084 m. Dead end.
+
 - **What each rule costs** (ablation, entries 45-50: today's best with one rule off, same 1,000 roads, 1 Forecaster unless noted):
   - brake-ahead off: 926.7 m (+85), 1 crash (2000442), 5.2 lane changes vs 1.5. The biggest cost, and it's what stops passing.
   - min-prob 0.1 instead of 0 (ignore guesses under 10%): 860.9 m (+19), 0 crashes on screen, but 0/1/2 on full (2000641, 2000297, 2000713). Needed.

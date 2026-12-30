@@ -42,6 +42,9 @@ Options (all off unless you ask for them):
   --drift D         A guessed path drifting more than D metres sideways also gets a copy that
                     finishes the lane change.
   --min-prob P      Ignore guessed paths less likely than P (each car's likeliest is always kept).
+  --check-every N   Between decisions, every N frames (0.2 s each): get fresh guesses and check the
+                    plan we're following still stays clear (and, with --keep-brake, can still brake).
+                    If it doesn't, plan again right away. The next decision is then 1 s later.
 
 Example:
     python -m stack.planner --predict paths --paths runs/fast_highway/paths/<net> --hypothesis ... --change ...
@@ -84,6 +87,7 @@ CHANGE_SECONDS = 2.0  # how long that lane change takes (--drift)
 
 # Each worker process loads these once (see start_worker).
 worker_env = None
+one_frame_env = None  # for --check-every: the same road, but one frame per step
 forecaster_net = None
 
 
@@ -101,6 +105,19 @@ def get_env() -> gym.Env:
     if worker_env is None:
         worker_env = gym.make(config.ENV_ID, config=config.ENV_CONFIG)
     return worker_env
+
+
+def get_one_frame_env() -> gym.Env:
+    """For --check-every: the same simulator, but each step is one frame (0.2 s), so we can look between decisions.
+
+    The cars move exactly as they do with one step a second; only how often we get to act changes.
+    """
+    global one_frame_env
+    if one_frame_env is None:
+        frames_per_second = config.ENV_CONFIG.get("simulation_frequency", 5)
+        one_frame_config = {**config.ENV_CONFIG, "policy_frequency": frames_per_second}
+        one_frame_env = gym.make(config.ENV_ID, config=one_frame_config)
+    return one_frame_env
 
 
 def frames_per_decision() -> int:
@@ -202,15 +219,19 @@ def guessed_paths(sim, predict: str, min_prob: float, details: bool = False, dri
     keep[np.arange(len(chances)), likeliest_guess] = True
     path_car, path_guess = np.where(keep)  # car 0's kept guesses, then car 1's, and so on
 
-    # The Forecaster gives one point per second; fill in the frames in between with straight lines.
-    seconds = np.arange(HORIZON + 1)  # 0, 1, ... 6
-    path_list = []
-    for car, guess in zip(path_car, path_guess):
-        points = np.concatenate([np.zeros((1, 2)), offsets[car, guess]])  # starts at offset (0, 0) now
-        x_offsets = np.interp(frame_times, seconds, points[:, 0])
-        y_offsets = np.interp(frame_times, seconds, points[:, 1])
-        path_list.append(positions[car] + np.stack([x_offsets, y_offsets], -1))
-    paths = np.stack(path_list)
+    if forecaster_net.per_second == frames:
+        # A Forecaster trained on --fine data gives a point every frame already.
+        paths = positions[path_car][:, None, :] + offsets[path_car, path_guess]
+    else:
+        # The Forecaster gives one point per second; fill in the frames in between with straight lines.
+        seconds = np.arange(HORIZON + 1)  # 0, 1, ... 6
+        path_list = []
+        for car, guess in zip(path_car, path_guess):
+            points = np.concatenate([np.zeros((1, 2)), offsets[car, guess]])  # starts at offset (0, 0) now
+            x_offsets = np.interp(frame_times, seconds, points[:, 0])
+            y_offsets = np.interp(frame_times, seconds, points[:, 1])
+            path_list.append(positions[car] + np.stack([x_offsets, y_offsets], -1))
+        paths = np.stack(path_list)
     path_chance = chances[path_car, path_guess]
     path_is_likeliest = path_guess == likeliest_guess[path_car]
 
@@ -556,9 +577,122 @@ def plan(ego: Ego, paths: np.ndarray, state: tuple, depth: int, frame: int, args
 # Driving a road
 # ---------------------------------------------------------------------------------------------
 
+def plan_still_safe(ego: Ego, paths: np.ndarray, moves: list, frames_left: int, args, hard=None, walls=None) -> bool:
+    """For --check-every: with fresh guesses, does the plan we're following still stay clear?
+
+    Our car finishes its current move (frames_left more frames), then makes the plan's later moves,
+    then the tail, all checked against the fresh guesses. With --keep-brake, it must also still be
+    able to brake after the current move, as when the plan was chosen.
+    """
+    frames = frames_per_decision()
+    must_avoid = paths if walls is None else walls
+
+    # Braking only has to stay clear of cars not behind us (as in plan()).
+    not_behind = paths[:, 0, 0] > ego.car.position[0] - CAR_LENGTH
+    brake_paths = paths[not_behind]
+    if hard is not None and len(hard):
+        brake_paths = np.concatenate([brake_paths, hard])
+
+    # The rest of the current move. IDLE keeps doing what the move started (a lane change, a new speed).
+    for step, position in enumerate(ego.drive(IDLE, frames_left)):
+        if too_close(position, must_avoid, step, args.margin_x, args.margin_y):
+            return False
+    frame = frames_left
+
+    if option(args, "keep_brake", False):
+        braking_seconds = args.depth - 1 + args.tail
+        if not can_brake(ego, brake_paths, frame, braking_seconds, args):
+            return False
+
+    for move in moves[1:]:
+        _metres, frame_too_close = try_move(ego, paths, move, frame, args, walls=walls)
+        if frame_too_close is not None:
+            return False
+        frame += frames
+
+    if args.tail:
+        _metres, frame_too_close = check_tail(ego, paths, ego.save(), frame, args, walls=walls)
+        if frame_too_close is not None:
+            return False
+    return True
+
+
+def fresh_guesses(sim, args, history):
+    """The Forecaster's guesses now, plus what the options build from them: (paths, weights, hard, walls)."""
+    paths, path_car, path_chance, path_is_likeliest = guessed_paths(
+        sim, args.predict, args.min_prob, details=True, drift=option(args, "drift", 0.0), history=history)
+    weights = (path_car, path_chance) if option(args, "room_prob", False) else None
+    hard = None
+    if option(args, "brake_ahead", 0):
+        hard = braking_paths(sim, paths, path_car, args.brake_ahead)
+    walls = wall_paths(paths, path_chance, path_is_likeliest, args)
+    return paths, weights, hard, walls
+
+
+def drive_one_road_checking(layout, args) -> dict:
+    """drive_one_road with --check-every: one simulator step per frame, checking the plan between decisions."""
+    env = get_one_frame_env()
+    env.reset(seed=layout)
+    sim = env.unwrapped
+    started = time.time()
+    frames = frames_per_decision()
+
+    distance = 0.0
+    frame_count = 0
+    crashed = False
+    actions = []  # one per frame: the move made then, or IDLE (keep going with the current move)
+    replans = 0
+    recent = []  # snapshots of the last `frames` frames: the oldest is one second ago, for history
+    moves = None
+    frames_left = 0  # frames until the current move's second is over
+
+    while True:
+        history = recent[0] if len(recent) == frames else {}
+        frames_since_plan = frames - frames_left
+        action = IDLE
+
+        if frames_left == 0:
+            paths, weights, hard, walls = fresh_guesses(sim, args, history)
+            ego = Ego(sim)
+            _score, moves = plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard, walls)
+            action = moves[0]
+            frames_left = frames
+        elif frames_since_plan % args.check_every == 0:
+            paths, weights, hard, walls = fresh_guesses(sim, args, history)
+            ego = Ego(sim)
+            if not plan_still_safe(ego, paths, moves, frames_left, args, hard, walls):
+                replans += 1
+                ego = Ego(sim)
+                _score, moves = plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard, walls)
+                action = moves[0]
+                frames_left = frames
+
+        recent.append(snapshot(sim))
+        recent = recent[-frames:]
+
+        _obs, _reward, terminated, truncated, info = env.step(action)
+        frames_left -= 1
+        frame_count += 1
+        actions.append(int(action))
+        crashed = bool(info["crashed"])
+        ended = crashed or terminated or truncated
+        # Distance is counted as with one decision a second: the speed at the end of each second
+        # (and at the end of the drive), so results compare with runs without --check-every.
+        if frame_count % frames == 0 or ended:
+            distance += info["speed"]
+        if ended:
+            break
+
+    steps = -(-frame_count // frames)  # seconds driven, as with one decision a second
+    return dict(layout=layout, steps=steps, frames=frame_count, replans=replans, distance=distance,
+                crashed=crashed, actions=actions, seconds=round(time.time() - started, 1))
+
+
 def drive_one_road(job: tuple) -> dict:
     """Drive one road layout with the Planner, from start to crash or end. Runs in a worker process."""
     layout, args = job
+    if option(args, "check_every", 0):
+        return drive_one_road_checking(layout, args)
     env = get_env()
     env.reset(seed=layout)
     sim = env.unwrapped
@@ -616,6 +750,8 @@ def run_folder_name(args, speeds: str) -> str:
         name += "_brakerank"
     if args.wall_prob:
         name += f"_wall{args.wall_prob:g}"
+    if args.check_every:
+        name += f"_check{args.check_every}"
     name += f"_my{args.margin_y:g}"
     if args.paths:
         name += f"_p{args.min_prob:g}"
@@ -657,6 +793,9 @@ def parse_args():
                              "the keep-brake check and room cost still count every path (0: every path is a wall).")
     parser.add_argument("--keep-brake", action="store_true",
                         help="Prefer first moves after which braking alone still stays clear (a fail-safe).")
+    parser.add_argument("--check-every", type=int, default=0,
+                        help="Between decisions, check the plan every N frames (0.2 s each) with fresh guesses, "
+                             "and plan again if it no longer stays clear. 0 = off.")
     parser.add_argument("--target-speeds", type=float, nargs="+",
                         help="Speeds FASTER and SLOWER step between, like 0 5 10 15 20 25 30. Defaults to highway-env's 20 25 30.")
     parser.add_argument("--workers", type=int, default=config.N_ENVS)
