@@ -42,6 +42,8 @@ Options (all off unless you ask for them):
   --drift D         A guessed path drifting more than D metres sideways also gets a copy that
                     finishes the lane change.
   --min-prob P      Ignore guessed paths less likely than P (each car's likeliest is always kept).
+  --cancel          Allow the move back halfway through a lane change out of the top or bottom lane
+                    (moves were counted from the lane we're in, so "back" looked like leaving the road).
   --check-every N   Between decisions, every N frames (0.2 s each): get fresh guesses and check the
                     plan we're following still stays clear (and, with --keep-brake, can still brake).
                     If it doesn't, plan again right away. The next decision is then 1 s later.
@@ -296,7 +298,9 @@ class Ego:
     save() and load() let a plan be tried, then our car put back to try the next one.
     """
 
-    def __init__(self, sim):
+    def __init__(self, sim, cancel: bool = False):
+        """cancel: for --cancel, count lanes from the lane we're heading to (see allowed_moves)."""
+        self.cancel = cancel
         self.car = copy.copy(sim.vehicle)
         self.car.road = Road(network=sim.road.network, vehicles=[self.car], np_random=sim.road.np_random)
         self.car.position = sim.vehicle.position.copy()
@@ -318,9 +322,15 @@ class Ego:
         car.lane = car.road.network.get_lane(car.lane_index)
 
     def allowed_moves(self) -> list[int]:
-        """The moves our car can make now: no LEFT in the left lane, no FASTER at top speed, and so on."""
+        """The moves our car can make now: no LEFT in the left lane, no FASTER at top speed, and so on.
+
+        Lanes are counted from the lane we're in. With --cancel, from the lane we're heading to, as the
+        simulator does: so halfway through a lane change out of an edge lane, the move back is allowed.
+        """
         car = self.car
         lane = car.lane_index[2]
+        if self.cancel:
+            lane = car.target_lane_index[2]
         moves = [IDLE]
         if lane > 0:
             moves.append(LEFT)
@@ -653,16 +663,16 @@ def drive_one_road_checking(layout, args) -> dict:
 
         if frames_left == 0:
             paths, weights, hard, walls = fresh_guesses(sim, args, history)
-            ego = Ego(sim)
+            ego = Ego(sim, option(args, "cancel", False))
             _score, moves = plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard, walls)
             action = moves[0]
             frames_left = frames
         elif frames_since_plan % args.check_every == 0:
             paths, weights, hard, walls = fresh_guesses(sim, args, history)
-            ego = Ego(sim)
+            ego = Ego(sim, option(args, "cancel", False))
             if not plan_still_safe(ego, paths, moves, frames_left, args, hard, walls):
                 replans += 1
-                ego = Ego(sim)
+                ego = Ego(sim, option(args, "cancel", False))
                 _score, moves = plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard, walls)
                 action = moves[0]
                 frames_left = frames
@@ -715,7 +725,7 @@ def drive_one_road(job: tuple) -> dict:
             hard = braking_paths(sim, paths, path_car, args.brake_ahead)
         walls = wall_paths(paths, path_chance, path_is_likeliest, args)
 
-        ego = Ego(sim)
+        ego = Ego(sim, option(args, "cancel", False))
         _score, moves = plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard, walls)
         action = moves[0]
 
@@ -752,6 +762,8 @@ def run_folder_name(args, speeds: str) -> str:
         name += f"_wall{args.wall_prob:g}"
     if args.check_every:
         name += f"_check{args.check_every}"
+    if args.cancel:
+        name += "_cancel"
     name += f"_my{args.margin_y:g}"
     if args.paths:
         name += f"_p{args.min_prob:g}"
@@ -793,6 +805,8 @@ def parse_args():
                              "the keep-brake check and room cost still count every path (0: every path is a wall).")
     parser.add_argument("--keep-brake", action="store_true",
                         help="Prefer first moves after which braking alone still stays clear (a fail-safe).")
+    parser.add_argument("--cancel", action="store_true",
+                        help="Halfway through a lane change out of an edge lane, allow the move back.")
     parser.add_argument("--check-every", type=int, default=0,
                         help="Between decisions, check the plan every N frames (0.2 s each) with fresh guesses, "
                              "and plan again if it no longer stays clear. 0 = off.")

@@ -81,7 +81,7 @@ def plan_route(sim, paths, moves, args) -> dict:
     keep-going-or-brake check after them (or None), hit=frame it first comes too close (or None)).
     Does the same as the Planner's try_move and check_tail, but keeps every position to draw.
     """
-    ego = pp.Ego(sim)
+    ego = pp.Ego(sim, getattr(args, "cancel", False))
     frames = pp.frames_per_decision()
     planned = [ego.car.position.copy()]
     tail = []
@@ -170,7 +170,7 @@ def measure(sim, paths, cars, probs, moves, args, weights, hard=None) -> dict:
     )
     """
     frames = pp.frames_per_decision()
-    ego = pp.Ego(sim)
+    ego = pp.Ego(sim, getattr(args, "cancel", False))
     route = [ego.car.position.copy()]
     hit = None
     room = {}
@@ -253,7 +253,7 @@ def explain(sim, paths, cars, probs, moves, plan, args, weights=None, hard=None)
     Returns dict(why=the plain-words lines, relevant=the cars worth showing, brake_block=see measure).
     """
     frames = pp.frames_per_decision()
-    ego = pp.Ego(sim)
+    ego = pp.Ego(sim, getattr(args, "cancel", False))
     start = ego.save()
 
     def pad(sequence):  # every sequence is measured for the whole plan plus its tail, keeping on at the end
@@ -508,7 +508,7 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
             weights = (cars, probs) if getattr(args, "room_prob", False) else None
             hard = pp.braking_paths(sim, paths, cars, args.brake_ahead) if getattr(args, "brake_ahead", 0) else None
             walls = pp.wall_paths(paths, probs, likely, args)
-        if checking and not pp.plan_still_safe(pp.Ego(sim), paths, moves, frames_left, args, hard, walls):
+        if checking and not pp.plan_still_safe(pp.Ego(sim, getattr(args, "cancel", False)), paths, moves, frames_left, args, hard, walls):
             replanned = True
         recent.append(pp.snapshot(sim))
         recent = recent[-steps_per_second:]
@@ -529,7 +529,7 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
                 break
             continue
 
-        ego = pp.Ego(sim)
+        ego = pp.Ego(sim, getattr(args, "cancel", False))
         value, moves = pp.plan(ego, paths, ego.save(), args.depth, 0, args, weights, hard, walls)
         assert moves[0] == recorded, f"layout {layout} step {step + 1}: planned {moves[0]}, recorded {recorded}"
         frames_left = frames
