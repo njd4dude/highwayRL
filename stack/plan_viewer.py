@@ -469,8 +469,8 @@ def simple_safety_words(args, clear: bool, no_brake: bool) -> str:
     return "clear of every guess"
 
 
-def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> list[np.ndarray]:
-    """Replay one road and return its video frames (the last `last` seconds)."""
+def film(layout: int, episode: dict, args, last: int, simple: bool = False, until: float | None = None) -> list[np.ndarray]:
+    """Replay one road and return its video frames: the last `last` seconds, or with `until`, the first `until` seconds."""
     frames = pp.frames_per_decision()
     check_every = getattr(args, "check_every", 0)
     env_config = config.ENV_CONFIG
@@ -485,6 +485,10 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
     sim.set_record_video_wrapper(view)
     names = pp.MOVE_NAMES
     first_recorded_step = max(0, len(episode["actions"]) - last * steps_per_second)
+    stop_step = None
+    if until is not None:  # the first `until` seconds, to compare with another run on the same road
+        first_recorded_step = 0
+        stop_step = int(round(until * steps_per_second))
     distance = 0.0
     crashed = False
     recent = []  # snapshots, one per step: the oldest is one second ago, for history
@@ -492,6 +496,8 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
     frames_left = 0  # with --check-every: frames until the current move's second is over
 
     for step, recorded in enumerate(episode["actions"]):
+        if step == stop_step:
+            break
         history = recent[0] if len(recent) == steps_per_second else {}
         if steps_per_second == 1:
             when = f"Second {step + 1}"
@@ -588,7 +594,8 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False) -> l
         if crashed or terminated or truncated:
             break
 
-    assert crashed == episode["crashed"], f"layout {layout}: crashed {crashed}, recorded {episode['crashed']}"
+    if stop_step is None or crashed:
+        assert crashed == episode["crashed"], f"layout {layout}: crashed {crashed}, recorded {episode['crashed']}"
     view.frames.extend(view.frames[-1:] * END_HOLD)
     plt.close(view.fig)
     env.close()
@@ -600,6 +607,7 @@ def main():
     parser.add_argument("run_dir", type=Path, help="A stack/planner.py run folder.")
     parser.add_argument("--layouts", type=int, nargs="+", help="Layouts to film. Defaults to the ones it crashed on.")
     parser.add_argument("--last", type=int, default=10, help="Seconds to show before the end.")
+    parser.add_argument("--until", type=float, help="Show the first N seconds instead (for before/after videos).")
     parser.add_argument("--simple", action="store_true",
                         help="Fewer lines: no time dots or outlines, nearby cars' forecasts only, plain-words plan.")
     cli = parser.parse_args()
@@ -611,10 +619,12 @@ def main():
     layouts = cli.layouts or [episode["layout"] for episode in results["episodes"] if episode["crashed"]]
 
     out = cli.run_dir / ("plan_view_simple" if cli.simple else "plan_view")
+    if cli.until is not None:
+        out = out.with_name(out.name + f"_first{cli.until:g}s")
     out.mkdir(exist_ok=True)
     all_frames = []
     for layout in layouts:
-        frames = film(layout, episodes[layout], args, cli.last, cli.simple)
+        frames = film(layout, episodes[layout], args, cli.last, cli.simple, cli.until)
         imageio.mimsave(out / f"layout-{layout}.mp4", frames, fps=FPS, macro_block_size=1)
         all_frames += frames
         print(f"  layout {layout}: {len(frames)} frames", flush=True)
