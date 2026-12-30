@@ -31,7 +31,7 @@ On the first 200 unseen layouts (seeds 2,000,000 to 2,000,199):
 | Driver | Knows the future? | Learning? | Crashes | Distance |
 |---|---|---|---|---|
 | `stack/oracle.py`, perfect foresight | yes (exact simulator copies) | no | 0.5% | 1,162 m |
-| `stack/oracle.py --predict constant-velocity` (removed 2026-12-24; in git history up to 29f4422) | no: every other car keeps its speed and heading | no | 5.5% | 1,112 m |
+| `stack/oracle.py --predict constant-velocity` (removed 2026-12-24; in git history up to 22fe01a) | no: every other car keeps its speed and heading | no | 5.5% | 1,112 m |
 | Top RL model on the 1,000 unseen layouts (round 3, 900k, `best_model.zip`) | no | yes (DQN) | 12% | 1,077 m |
 | RL, round 1 (580k, `model.zip`) | no | yes (DQN) | 10% | 1,076 m |
 
@@ -95,7 +95,7 @@ about):
 
 ## Progress (2026-12-23)
 
-Steps 4 and 6 came first, ahead of perception. `stack/predictor.py` (removed 2026-12-24; in git history up to 29f4422) learned each
+Steps 4 and 6 came first, ahead of perception. `stack/predictor.py` (removed 2026-12-24; in git history up to 22fe01a) learned each
 car's next-second acceleration and lane change from what a sensor could see (its
 speed, lateral motion, and the gap and speed difference to the nearest car ahead
 and behind in its own and neighbouring lanes), from 1.1 million examples on
@@ -448,4 +448,4 @@ baseline). The code to describe each car to a network moved to `stack/forecaster
 `stack/oracle.py` stays as the oracle: the same search on exact simulator copies,
 the ceiling for the realistic planner. `stack/plan_viewer.py` films what the realistic
 planner predicted and planned at each decision. Results above stay as they were;
-the removed code is in git history up to 29f4422.
+the removed code is in git history up to 22fe01a.

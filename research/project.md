@@ -30,12 +30,7 @@ What the loop must know that the code doesn't say.
 
 ## Git
 
-- Commit straight to main. A loop commit ends with:
-
-  ```
-  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-  ```
-
+- Commit straight to main.
 - Commit only ideas that were promoted. A failed idea's code is saved by rloop in `research/diffs/`; undo it with `git checkout -- stack/`.
 - Don't edit `docs/goals/` during a session; the user updates the goal pages after reading the report.
 

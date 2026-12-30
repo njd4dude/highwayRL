@@ -19,8 +19,8 @@ scores: [EXPERIMENTS.md, Reading scores](../EXPERIMENTS.md#reading-scores).
 | Driver | First 200 unseen | All 1,000 unseen |
 |---|---|---|
 | Planner with perfect prediction (`stack/oracle.py`) | 0.5% (1 crash), 1,162 m, 29.1 m/s | 1.4% (14 crashes), 1,155 m, 29.1 m/s |
-| Planner with constant-velocity prediction (`--predict constant-velocity` (removed 2026-12-24; in git history up to 29f4422)) | 5.5% (11 crashes), 1,112 m, 29.1 m/s | 8.4% (84 crashes), 1,080 m, 29.0 m/s |
-| Planner with learned prediction (`--predict learned`, `stack/predictor.py` (removed 2026-12-24; in git history up to 29f4422)) | — | 25% (251 crashes), 932 m, 29.0 m/s |
+| Planner with constant-velocity prediction (`--predict constant-velocity` (removed 2026-12-24; in git history up to 22fe01a)) | 5.5% (11 crashes), 1,112 m, 29.1 m/s | 8.4% (84 crashes), 1,080 m, 29.0 m/s |
+| Planner with learned prediction (`--predict learned`, `stack/predictor.py` (removed 2026-12-24; in git history up to 22fe01a)) | — | 25% (251 crashes), 932 m, 29.0 m/s |
 | Planner with perfect prediction, guided search (RL model's top 2 moves), depth 5 | 0% (0 crashes), 1,171 m, 29.3 m/s | not run |
 | Realistic planner: learned paths, geometry check, speeds 0 to 30 (`stack/planner.py`) | — | 1.9% (19 crashes), 1,121 m, 28.4 m/s |
 | The same plus a safe way to brake (`--keep-brake`) | — | 0.6% (6 crashes), 1,084 m, 27.2 m/s |
