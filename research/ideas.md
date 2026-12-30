@@ -17,6 +17,13 @@ Mark one done with the notebook entry numbers that tested it.
 
 ## Done
 
+- **What each rule costs** (ablation, entries 45-50: today's best with one rule off, same 1,000 roads, 1 Forecaster unless noted):
+  - brake-ahead off: 926.7 m (+85), 1 crash (2000442), 5.2 lane changes vs 1.5. The biggest cost, and it's what stops passing.
+  - min-prob 0.1 instead of 0 (ignore guesses under 10%): 860.9 m (+19), 0 crashes on screen, but 0/1/2 on full (2000641, 2000297, 2000713). Needed.
+  - room off: 841.0 m (-1), 0 crashes. Does nothing now; a simplification if it ever needs a full run.
+  - brake-rank off: 851.5 m (+9), 2 crashes (2000211, 2000586). Needed.
+  So of the 297 m to the Oracle, brake-ahead explains about 85 m and keeping every guess about 19 m; the rest is the Forecaster's guesses themselves (the Planner must avoid many possible paths, the Oracle only the real one).
+
 - Room 10 instead of 15: tie (841.6 m, net -448 m on 300 roads); room 5 and 0 skipped. Entries 38-39.
 - Depth 4: worse (834.6 m, 3x slower) because the braking check grows to 5 s; depth 4 with tail 1 (same 4 s check): tie (840.2 m, 2x slower). Planning deeper doesn't help. Entries 40-44.
 
