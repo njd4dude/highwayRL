@@ -1,25 +1,24 @@
 # Case study (negative result): teaching a reinforcement-learning driver with keyboard corrections
 
-I drove 104 of a DQN driver's own crashes by keyboard and trained it on the 1,796 moves that got through, using DQfD's margin loss. The model **learned to copy the moves** (94–98% agreement) but **drove worse**: 9% crashes and 1,094 m, against 5% and 1,126 m for the same training without corrections. The analysis shows why, and what would need to change.
+I drove 104 of a DQN driver's crashes by keyboard and trained it on the 1,796 moves that got through. It **learned to copy them** (94–98% agreement) but **drove worse**: 9% crashes against 5% for the same training without corrections.
 
 ## The setup
 
 - **Simulator:** [highway-env](https://github.com/Farama-Foundation/HighwayEnv) `highway-fast-v0`: 3 lanes, dense traffic, 40 s drives, 2 decisions a second.
-- **Driver:** a DQN agent (stable-baselines3) picking one of 5 moves: left, right, keep going, faster, slower.
-- **Starting model:** already trained with [pre-crash starts](precrash_starts.md), scoring 10% crashes and 1,110 m on 1,000 unseen roads.
+- **Driver:** a DQN agent, already trained with [pre-crash starts](precrash_starts.md): 10% crashes on 1,000 unseen roads.
 
 ## The idea
 
-Pre-crash starts let the model practise just before its crashes, but it still has to **find** the escape by trial and error: 90% of the time it makes its usual move, 10% a random one. An escape is often a sequence (brake early, *then* change lane), which one random move at a time rarely finds. Showing it the right moves directly should fix what trial and error didn't, and carry over to similar crashes it was never shown.
+Pre-crash starts let the model practise just before its crashes, but it must still find the escape by trial and error, and an escape is often a sequence (brake, *then* change lane) that random moves rarely find. Showing it the right moves should help, including on crashes it was never shown.
 
 ## Method
 
-1. **Collect crashes.** The model drove 1,000 new roads and crashed on 14%: 113 for correcting, 28 held out and never corrected.
-2. **Correct them by keyboard.** A tool I wrote (`rl/correct_crashes.py`) replays the model's own moves on the road, shows the last 3 s, and hands over the car a few seconds before the crash. A person drives until 3 s past where the model crashed. Only a drive that gets through is saved. All 104 attempted were corrected, giving 1,796 decisions.
-3. **Train with DQfD's margin loss** (Hester et al. 2018). The model continues for 160k steps. Each update mixes 32 normal replay transitions with 4 corrections, and adds a loss that pushes the corrected move's score at least 0.8 above every other move.
+1. **Collect crashes:** the model drove 1,000 new roads and crashed 141 times: 113 to correct and train on, 28 held out.
+2. **Correct them by keyboard:** a tool replays the model's moves and hands the car to a person a few seconds before the crash. Only drives that get through are kept: 104 corrections, 1,796 moves.
+3. **Train with DQfD's margin loss** (Hester et al. 2018) for 160k steps: each update adds 4 corrections to 32 normal samples, and pushes the corrected move's score at least 0.8 above the others.
 4. **Control:** the identical run without corrections.
 
-**One correction, before and after.** The model changes left into the car beside it at 29 s. On the same road, the person takes over at 21.5 s, holds the lane and slows behind the traffic.
+**One correction.** The model changes left into the car beside it at 29 s; the person takes over at 21.5 s, holds the lane and slows.
 
 ![The model's crash and the keyboard correction on road 1006006](media/keyboard_correction_road1006006.gif)
 
@@ -27,73 +26,42 @@ Pre-crash starts let the model practise just before its crashes, but it still ha
 
 ## Results
 
-On 1,000 unseen roads, and from the 28 held-out crashes:
-
-| | Best checkpoint | Final model | Held-out: crashed of 28, best checkpoint | Held-out: crashed of 28, final model |
+| | 1,000 unseen roads (best checkpoint) | Final model | 28 held-out crashes: still crashed (best / final) | 113 trained-on crashes: still crashed (best / final) |
 |---|---|---|---|---|
-| Before | 10%, 1,110 m | 16%, 1,070 m | not tested | 28 (its own crashes) |
-| **With corrections** | **9%, 1,094 m** | 11%, 1,098 m | 4 | 2 |
-| **Control, without** | **5%, 1,126 m** | 7%, 1,113 m | 3 | 5 |
+| Before | 10%, 1,110 m | 16%, 1,070 m | not tested / all 28 (its own) | not tested / all 113 (its own) |
+| **With corrections** | **9%, 1,094 m** | 11%, 1,098 m | 4 / 2 | 5 / 7 |
+| **Control** | **5%, 1,126 m** | 7%, 1,113 m | 3 / 5 | 8 / 15 |
 
-**The 28 held-out crashes** are crashes of the starting model that were never corrected and never trained on. Each model restarts 5 s before the crash, in the same traffic, and drives on its own. Both new models got through most of them (4 and 3 of 28 still crashed, at the best checkpoints), but the corrections added nothing over the control. Both had practised from the 113 other crash starts, so they may have learned something general from those, but no run without that practice was tested, so this doesn't prove it. With only 28, a difference of one crash is luck.
-
-**The 113 trained-on crashes** (checked later, on 2026-12-30): the same test from the crashes both models practised on, 104 of them with keyboard corrections.
-
-| | Crashed of 113, best checkpoint | Crashed of 113, final model |
-|---|---|---|
-| Before | not tested | 113 (its own crashes) |
-| With corrections | 5 (4%) | 7 (6%) |
-| Control, without | 8 (7%) | 15 (13%) |
-
-On the exact situations it was shown, the corrected model did a little better, most clearly at the final checkpoint (7 against 15). But that edge didn't carry over to the held-out crashes or to new roads. So the corrections taught it those spots a bit, without anything general.
-
-The model learned the corrections: the share where its top move matched the person's rose from 62% to 94–98%. But it drove worse than the control, and **the longer it trained, the worse it got**:
+- **On new roads it drove worse than the control,** and got worse the longer it trained (9% → 20% in test drives), while matching the corrections more and more.
+- **On the 28 held-out crashes, no difference** from the control (one crash is luck at this size).
+- **On the 113 crashes it was shown, a little better** (7 vs 15 at the final checkpoint): it learned those spots, nothing general.
 
 ![Crash rate in test drives during training](media/keyboard_correction_training.png)
 
-The control swings a lot from one test to the next, so one point means little. But the corrected run's steady climb from 9% to 20% is a clear trend.
-
-**Caveat:** one run each, one seed. The control's 5% was later shown to be partly luck: the same recipe on a second seed scored 15%. So the 9% vs 5% gap overstates the harm. The stronger evidence is the corrected run getting steadily worse the longer it trained, while the corrections it copied got closer to 100%.
+**Caveat:** one run each. The control's 5% was partly luck (15% on a second seed), so the gap is overstated; the steady decline is the stronger evidence.
 
 ## Why it did worse
 
-I rebuilt each of the 1,796 corrected situations by replaying, and compared the person's move with what the model would have done:
-
-| | Share |
-|---|---|
-| Same move as the model | 23% |
-| A different move with the same effect (e.g. "faster" at top speed) | 26% |
-| **A move that changed what the car did** | **50%** |
-
-The commonest changes were "change right → keep going" (204) and "faster → keep going" (179). Where the moves differed, the model's own scores for the two were only **0.18** apart.
+Comparing each corrected move with what the model would have done: 23% were the same, 26% different but with the same effect, and **50% changed what the car did**, mostly "keep going" where the model would change right or speed up. Where they differed, the model's scores for the two moves were only 0.18 apart.
 
 Likely causes (not proven):
-1. **The corrections taught a driving style, not just escapes.** Most corrected decisions were ordinary driving before and after the danger, weighted the same as the few moves that actually avoided the crash. The model took on a slower, lane-holding style: 28.7 m/s against 29.2 for the control.
-2. **The margin was 4× bigger than the model's real preferences.** Forcing a 0.8 lead where scores were 0.18 apart created score gaps the rewards didn't support. DQN builds each score from the next situation's, so the distortion spreads.
-3. **Too much pressure.** Each correction was seen about 350 times, with a weight equal to the reward loss.
-4. **The person sees more than the model.** The screen shows the whole road; the model sees only the 4 nearest cars.
+1. **It copied a driving style, not just escapes.** Most corrected moves were ordinary driving around the danger, weighted the same as the few that avoided the crash.
+2. **The margin was 4× the model's real preferences** (0.8 against 0.18), distorting its scores.
+3. **The person sees the whole road; the model sees only the 4 nearest cars.**
 
-## What I'd try next
-
-- **Margin only on the moves that matter:** the last 2–3 s before each crash, or only moves that changed what the car did.
-- **A lighter touch:** a margin near the model's own score gaps (about 0.2), and a smaller weight.
-- **Imitation first, then RL,** instead of mixing them.
-
-The 104 corrections are saved, so each of these can be tried without driving them again.
+**Next to try:** margin only on the last 2–3 s before each crash, a much smaller margin, or imitation first and RL after. The 104 corrections are saved.
 
 ## Takeaways
 
-- **A control run is essential.** Without the identical run minus corrections, "9% crashes, down from 10%" would have looked like a small win.
-- **One seed isn't enough, for the control too.** The control's 5% didn't repeat on a second seed (15%).
-- **Agreement with the teacher isn't the goal.** 98% agreement came with worse driving.
-- **Demonstrations carry more than you mean to teach.** Half the corrections changed ordinary driving, not just the escape.
-- **Negative results are worth writing up.** This one says exactly what to change before trying again.
+- **A control run is essential:** without it, "9%, down from 10%" looks like a win.
+- **Agreement with the teacher isn't the goal:** 98% agreement, worse driving.
+- **Demonstrations carry more than you mean to teach.**
 
 ## Reproduce
 
 ```
-venv/Scripts/python.exe -m rl.correct_crashes runs/<run> --lead 10 --hint        # drive the crashes by keyboard
-venv/Scripts/python.exe -m rl.train ... --corrections runs/<run>/corrections.json  # DQfD margin loss (rl/demos.py)
+venv/Scripts/python.exe -m rl.correct_crashes runs/<run> --lead 10 --hint
+venv/Scripts/python.exe -m rl.train ... --corrections runs/<run>/corrections.json
 ```
 
-Full method, run folders and numbers: [KEYBOARD_CORRECTIONS.md](../KEYBOARD_CORRECTIONS.md).
+Full method and numbers: [KEYBOARD_CORRECTIONS.md](../KEYBOARD_CORRECTIONS.md).
