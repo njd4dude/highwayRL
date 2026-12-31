@@ -56,7 +56,7 @@ I rebuilt each of the 1,796 corrected situations by replaying, and compared the 
 The commonest changes were "change right → keep going" (204) and "faster → keep going" (179). Where the moves differed, the model's own scores for the two were only **0.18** apart.
 
 Likely causes (not proven):
-1. **The corrections taught a driving style, not just escapes.** Most corrected decisions were ordinary driving before and after the danger, weighted the same as the few moves that actually avoided the crash. The model took on a slower, lane-holding style: 29.2 → 28.7 m/s.
+1. **The corrections taught a driving style, not just escapes.** Most corrected decisions were ordinary driving before and after the danger, weighted the same as the few moves that actually avoided the crash. The model took on a slower, lane-holding style: 28.7 m/s against 29.2 for the control.
 2. **The margin was 4× bigger than the model's real preferences.** Forcing a 0.8 lead where scores were 0.18 apart created score gaps the rewards didn't support. DQN builds each score from the next situation's, so the distortion spreads.
 3. **Too much pressure.** Each correction was seen about 350 times, with a weight equal to the reward loss.
 4. **The person sees more than the model.** The screen shows the whole road; the model sees only the 4 nearest cars.

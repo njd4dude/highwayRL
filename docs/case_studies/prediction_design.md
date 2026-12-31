@@ -40,18 +40,18 @@ It also caught 89% of lane changes.
 - In 40 of those 60, the predictor's imagined world showed **no crash** 3 s beforehand.
 
 **Likely causes:**
-1. **The planner exploits the predictor's mistakes.** Out of 125 plans it picks the one that looks best, which tends to be exactly where the predictor is wrong in its favour: a gap that stays open, a car that keeps its speed. A single confident guess invites this; constant velocity promises less.
-2. **Errors compound.** Each predicted second feeds the next, so a small error in second 1 grows by second 3.
-3. **Distribution shift.** The predictor learned from traffic around a different driver. The planner drives closer and changes lanes differently, where the predictor is less accurate.
+1. **The planner exploits the predictor's mistakes.** Out of 125 plans it picks the one that looks best, which tends to be exactly where the predictor is wrong in its favour: a gap that stays open, a car that brakes to let it in. A single confident guess invites this; constant velocity promises less.
+2. **Distribution shift.** The predictor learned from traffic around a different driver. The planner drives closer and changes lanes differently, where the predictor is less accurate, above all for hard braking.
+3. **One acceleration per second.** Predicted cars held their acceleration for a whole second, while real ones adjust 5 times a second, so sudden braking was smoothed out.
 
 **Lesson:** lower prediction error did not mean safer driving. What matters is how the planner *uses* the prediction.
 
 ## The redesign: a multi-path Forecaster
 
 The fix was a different design, not more training:
-- **The whole 6 s at once.** The Forecaster outputs each car's path for the next 6 s in one go, so there's no feeding back and no compounding.
+- **The whole 6 s at once.** The Forecaster outputs each car's path for the next 6 s in one go, so it never feeds its own guesses back in.
 - **Several possible paths, each with a probability**, for example "keeps going 60%, brakes 25%, changes lane 15%". It's trained "winner takes all": only the guess closest to what really happened learns from each example, so the guesses spread over different behaviours instead of averaging them.
-- **Plan against every likely future.** A plan must stay clear of *every* path at least 10% likely, with a margin of about 2 m. The planner can no longer bet on one optimistic guess.
+- **Plan against every likely future.** A plan must stay clear of *every* path at least 10% likely, keeping a gap of the car's length plus 2 m along the road (7 m centre to centre) and 0.5 m across. The planner can no longer bet on one optimistic guess.
 - **No simulator inside the planner.** Our car's motion comes from a model of our own car, and other cars are just predicted paths, like a real car. A 1,000-road test went from 2.5 hours to about 4 minutes.
 
 **Accuracy, 3 s ahead:**
@@ -89,7 +89,7 @@ What the Forecaster gives the Planner, 1 s into the "after" drive. Each coloured
 
 - **Accuracy metrics aren't the goal.** A predictor with half the error made driving 3× worse, because the planner leaned on its mistakes.
 - **Plan against several futures, not one guess.** This is how real self-driving stacks handle uncertainty, and it made the biggest difference.
-- **Predict whole paths, not steps.** One-shot multi-second prediction avoids compounding errors.
+- **Predict whole paths, not steps.** Predicting the whole 6 s at once means the predictor never builds on its own earlier guesses.
 - **Always keep a simple baseline.** Without constant velocity in the table, 25% wouldn't have looked as bad as it was.
 
 ## Reproduce

@@ -25,7 +25,7 @@ highway-fast-v0 changes four settings and one piece of code. To find out which m
 
 ![Simulation speed for each change](media/training_speed_env_changes.png)
 
-- **Fewer cars is the biggest lever** (4×), because every car checks the cars around it every frame.
+- **Fewer lanes and cars is the biggest lever** (3 lanes and 20 cars instead of 4 and 50: about 4×), because every car checks the cars around it every frame.
 - 5 physics frames a second instead of 15 gives 2.4×.
 - Together the config changes give 8×. Skipping crash checks between non-player cars adds the last 14%.
 

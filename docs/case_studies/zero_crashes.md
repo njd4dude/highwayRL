@@ -6,7 +6,7 @@ Starting from a Planner that crashed on 1.9% of drives, I added safety rules one
 
 - **Simulator:** [highway-env](https://github.com/Farama-Foundation/HighwayEnv) `highway-fast-v0`: 3 lanes, dense traffic, 40 s drives.
 - **Forecaster:** a neural network giving each nearby car several possible paths for the next 6 s, each with a probability.
-- **Planner:** every second it tries every 3-move plan (up to 125). It throws out any plan that comes within about 2 m of a predicted path, then drives the first move of the plan that goes farthest.
+- **Planner:** every second it tries every 3-move plan (up to 125). It throws out any plan that comes too close to a predicted path (within 7 m along the road and 2.5 m across, centre to centre), then drives the first move of the plan that goes farthest.
 - **Test:** 1,000 fixed unseen roads with each of 3 Forecasters, the same network trained from 3 random seeds. A rule only counts if it holds on all 3. The final check uses 1,000 *fresh* roads never used before.
 
 ## Why the 19 crashes happened
@@ -33,7 +33,7 @@ Replaying all 19 crashes of the rule-free Planner (1.9%) in the Plan viewer show
 Each remaining crash was replayed, and each rule targets one pattern:
 
 - **Prefer room:** among safe plans, give up a little distance to keep about 15 m of space ahead.
-- **6-path Forecaster, keep every guess:** plan against even unlikely paths, not only those at least 10% likely.
+- **6-path Forecaster, keep every guess:** plan against even unlikely paths, not only those at least 10% likely. With every guess kept, the room cost counts each path by its probability, so a 5% guess doesn't cost as much room as a 90% one.
 - **Brake-ahead:** the braking check must also hold if the car ahead **brakes hard** (5 m/s²), not just if it follows its forecast.
 - **Brake-if-stuck:** if every plan comes too close, brake.
 - **Brake-rank:** if no move passes keep-brake, pick the one where braking stays clear the *longest*, instead of the farthest.
@@ -53,7 +53,7 @@ Each remaining crash was replayed, and each rule targets one pattern:
 | Forecaster, no safety rules (1 Forecaster) | 1.9% | 1,121 m |
 | + keep-brake (1 Forecaster) | 0.6% | 1,084 m |
 | + prefer room | 2 / 4 / 3 | 1,031 m |
-| 6-path Forecaster, keep every guess | 1 / 1 / 0 | 952 m |
+| 6-path Forecaster, keep every guess, room cost by probability | 1 / 1 / 0 | 952 m |
 | + brake-ahead + brake-if-stuck | 0 / 0 / 2 | 845 m |
 | + brake-rank, brake-ahead eased from 6 to 5 m/s² | **0 / 0 / 0** | **841 m** |
 | **Confirm: 1,000 fresh roads** | **0 / 0 / 0** | **841 m** |
