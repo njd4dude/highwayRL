@@ -17,11 +17,11 @@ Crashes are rare, and only the last seconds before one matter, so normal trainin
 1. **Collect crashes:** the model drove 1,000 roads and crashed 185 times.
 2. **Get back to the exact moment:** reset the road and replay the model's saved moves up to 5 decisions before the crash. The simulator is deterministic, so the traffic is identical (the model crashed from all 185).
 3. **Hold some out:** 148 for training, 37 never trained on.
-4. **Train:** 80k more steps, 30% of episodes from a training start.
+4. **Train:** 80k more steps, 30% of episodes from a training start, with exploration left at its usual 5% (5% of moves random).
 
 ## Results
 
-**On the 37 held-out crash situations:**
+**On the 37 held-out crash situations** (the 5% exploration run; these results and both videos below are from it):
 
 | Model | Crashed |
 |---|---|
@@ -30,6 +30,8 @@ Crashes are rare, and only the last seconds before one matter, so normal trainin
 | 580k, final checkpoint | 70% |
 
 The best checkpoint did as well on held-out starts as on training ones (38% vs 41%), so it learned something general. The final one did best on training starts (32%) but worst on held-out ones: it partly memorised them.
+
+The 10% and 20% exploration runs, added later (see below), crashed from 43% and 30% of the held-out situations at 580k (best checkpoints). With only 37 situations each one is worth about 3 points, so the three can't really be told apart.
 
 **Held-out road 1000044.** Both models replay the same lead-up; at decision 28 each drives on its own. The 500k model crashes; the trained one finishes.
 
@@ -48,7 +50,7 @@ The best checkpoint did as well on held-out starts as on training ones (38% vs 4
 ![Crash rate before and after pre-crash training, for 3 exploration settings](media/precrash_training.png)
 
 Each bar averages 6 checkpoints (540k–740k steps), because single checkpoints swing by about ±4 points.
-- **5% exploration didn't help:** about 18%, against 16% before.
+- **5% exploration didn't help:** about 18%, against 16% before. So the run above learned to escape the crash situations it practised, but whole drives didn't get safer.
 - **10% and 20% exploration:** about **12% and 11%**.
 - **Distance didn't improve** (1,035–1,085 m): it drove slightly slower.
 

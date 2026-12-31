@@ -75,14 +75,27 @@ One example per step, each on the same road with the same Planner, in the Plan v
 
 ([MP4](media/forecasters_stepwise_vs_1path_road2000000.mp4))
 
-### 1-path → 6 paths: several possible futures (road 2000457)
+### 1-path → 6 paths: several possible futures (road 2000378)
 
-- *1-path* gives car 5 one path: keep its lane. We change right, car 5 moves right too, and we crash at second 13.
-- *6 paths per car*, every one kept: with more possible moves to stay clear of, the Planner drives slower from the start (20 m/s instead of 30 by second 9) and never ends up beside car 5.
+Both drives make the same moves until second 3, so the cars are in the same places when they decide.
 
-![1-path vs 6 paths on road 2000457](media/forecasters_1path_vs_6path_road2000457.gif)
+- *1-path* gives car 1 one path, and it ends **between two lanes** (2.2 m from its lane centre, lanes are 4 m apart), where no car in the simulator drives. Unsure whether car 1 stays or moves over, a single guess trained for the smallest average error splits the difference. The Planner changes left into the middle lane; car 1 moves over, and we crash at second 3.
+- *6 paths per car* keeps the two futures apart: car 1 stays in its lane (83%) or moves into the middle lane (17%). The moving-over paths make changing left too close, so the Planner keeps its lane.
 
-([MP4](media/forecasters_1path_vs_6path_road2000457.mp4))
+![1-path vs 6 paths on road 2000378](media/forecasters_1path_vs_6path_road2000378.gif)
+
+([MP4](media/forecasters_1path_vs_6path_road2000378.mp4))
+
+### 3 paths → 6 paths: keeping the unlikely futures (road 2000025)
+
+The 3-path run also drops paths under 10% likely; the 6-path run keeps every path. Both drives make the same moves until second 6, when we want to change left into the middle lane, just behind car 2, which is leaving it.
+
+- *3 paths*: 94% sure car 2 leaves quickly; its "stays" paths (6% in all) are dropped. The Planner moves in behind it; car 2 leaves more slowly than forecast, and we hit it.
+- *6 paths*: 55% that car 2 stays, so changing left is too close. The Planner waits one second, then changes lane once car 2 has gone.
+
+![3 paths vs 6 paths on road 2000025](media/forecasters_3path_vs_6path_road2000025.gif)
+
+([MP4](media/forecasters_3path_vs_6path_road2000025.mp4))
 
 ## Takeaways
 
