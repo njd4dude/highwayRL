@@ -1,13 +1,25 @@
-# Case study: a more accurate predictor that crashed 3× more
+# Case study: step-by-step predictor vs multi-path Forecaster
 
-A learned predictor of other cars beat the simple baseline on every accuracy metric, yet it made the planner crash **25%** of the time against **8.4%** for the baseline. Redesigning the prediction, without just training harder, brought crashes down to **1.9%**.
+A learned predictor of other cars beat the simple baseline on every accuracy metric, yet it made the planner crash **25%** of the time against **8.4%** for the baseline. A redesign, the multi-path Forecaster, crashed **1.9%** of the time against **7.4%** for the same baseline. Each predictor is compared with the baseline inside its own planner, since the planner also changed between the two (see below).
 
 ## The setup
 
 - **Simulator:** [highway-env](https://github.com/Farama-Foundation/HighwayEnv) `highway-fast-v0`: 3 lanes, dense traffic, 40 s drives.
-- **Planner:** search-based. Every second it tries every 3-move plan (up to 125), imagines how the other cars move, and drives the first move of the best plan that doesn't crash.
+- **Planner:** search-based. Every second it tries every 3-move plan (up to 125), imagines a few seconds ahead, and drives the first move of the plan that goes farthest without crashing.
 - **The question:** how should the planner imagine the other cars? Perfect knowledge isn't available in a real car, so it has to be predicted.
 - **Test:** 1,000 fixed roads never used in training.
+
+**One search, two ways of imagining the future.** Both attempts use the same search. What changed is how each plan's future is imagined:
+
+| | Attempt 1: step-by-step predictor | Attempt 2: multi-path Forecaster |
+|---|---|---|
+| The search | every 3-move plan, best one wins | the same |
+| The world it imagines in | a **copy of the simulator** for each plan | **no simulator** |
+| How the other cars move | the predictor decides each car's speed and lane change, one second at a time, inside the copy | the Forecaster gives each car several 6 s paths at once, each with a probability |
+| How our car moves | the simulator copy | a simple model of our own car |
+| What counts as a crash | the simulator's own crash check | coming too close to any likely path (7 m along the road, 2.5 m across) |
+| Speeds it can choose | 20–30 m/s | 0–30 m/s |
+| Baseline in the same planner | constant velocity: every car keeps its speed and lane | the same idea, as paths |
 
 ## Attempt 1: a step-by-step predictor
 

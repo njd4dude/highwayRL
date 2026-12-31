@@ -74,6 +74,36 @@ That speed is what made the later work possible. The [zero-crash](zero_crashes.m
 - **Verify an optimisation didn't change behaviour.** The snapshot matched the replay step for step on all 540 starts.
 - **Speed buys experiments.** A 35× faster test is the difference between one run a day and a research loop.
 
-## Reproduce
+## How it was measured
 
-Measurements and dates: `docs/EXPERIMENTS.md`, section "Training speed". Pre-crash snapshot code: `rl/evaluate.py` (`with_snapshots`).
+**Simulator speed (sections 2 and 3)** is measured by [`tools/benchmark_speed.py`](../../tools/benchmark_speed.py). It starts the parallel copies, warms them up, then makes random moves for a fixed time and counts steps a second, all copies together. There's no learning, so this is the simulator's own speed.
+
+```
+venv/Scripts/python.exe -m tools.benchmark_speed changes   # each of highway-fast-v0's changes on its own, 12 copies
+venv/Scripts/python.exe -m tools.benchmark_speed envs      # 1, 4, 8, 12, 16 and 20 copies, both envs
+```
+
+Close other programs first: anything else using the CPU lowers the numbers. Results are saved to `runs/benchmarks/`.
+
+The charts show the original measurements (2026-12-10). I wrote the script later and re-ran it on 2026-12-30 on the same machine. It agreed on every conclusion:
+
+| | Original | Re-run |
+|---|---|---|
+| highway-v0, 12 copies | 45 steps/s | 42 steps/s |
+| 5 physics frames a second | 2.4× | 2.5× |
+| 3 lanes and 20 cars | 3.9× | 4.0× |
+| All four config changes | 8.1× | 8.9× |
+| highway-fast-v0 | 9.2× | 10.5× |
+| highway-v0, 4 / 8 / 16 copies | 24 / 41 / 50 steps/s | 24 / 38 / 47 steps/s |
+| highway-fast-v0, 4 / 8 / 16 copies | 168 / 359 / 494 steps/s | 167 / 339 / 501 steps/s |
+| Fastest number of copies | 16 | 16 |
+
+One re-run came out lower at 4 and 8 copies (15 and 29 steps/s on highway-v0), probably because something else was using the CPU; a second re-run matched the original.
+
+**Training speed (section 1)** was measured with real DQN training, 12 copies, the settings in `config.py`, with simulation-only speed timed the same way for comparison. Training speed in real runs comes from TensorBoard's `time/fps`, which also counts mid-training tests and checkpoints, so it's lower: about 32 steps/s on highway-v0 and 250 on highway-fast-v0.
+
+**Pre-crash starts (section 4):** 20k training steps from the same model, 12 copies, 30% of episodes from the 148 pre-crash starts, each setting run twice (296/297, 192/193, 195/197 with the replay thrown away, 277/289 with snapshots). The snapshot code is in `rl/evaluate.py` (`with_snapshots`).
+
+**Planner (section 5):** the run times of the 1,000-road tests, as each run records them.
+
+All original numbers and dates: `docs/EXPERIMENTS.md`, section "Training speed".

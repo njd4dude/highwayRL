@@ -27,13 +27,25 @@ Pre-crash starts let the model practise just before its crashes, but it still ha
 
 ## Results
 
-On 1,000 unseen roads:
+On 1,000 unseen roads, and from the 28 held-out crashes:
 
-| | Best checkpoint | Final model | Held-out crashes (of 28), best / final |
-|---|---|---|---|
-| Before | 10%, 1,110 m | 16%, 1,070 m | — |
-| **With corrections** | **9%, 1,094 m** | 11%, 1,098 m | 4 / 2 |
-| **Control, without** | **5%, 1,126 m** | 7%, 1,113 m | 3 / 5 |
+| | Best checkpoint | Final model | Held-out: crashed of 28, best checkpoint | Held-out: crashed of 28, final model |
+|---|---|---|---|---|
+| Before | 10%, 1,110 m | 16%, 1,070 m | not tested | 28 (its own crashes) |
+| **With corrections** | **9%, 1,094 m** | 11%, 1,098 m | 4 | 2 |
+| **Control, without** | **5%, 1,126 m** | 7%, 1,113 m | 3 | 5 |
+
+**The 28 held-out crashes** are crashes of the starting model that were never corrected and never trained on. Each model restarts 5 s before the crash, in the same traffic, and drives on its own. Both new models got through most of them (4 and 3 of 28 still crashed, at the best checkpoints), but the corrections added nothing over the control. Both had practised from the 113 other crash starts, so they may have learned something general from those, but no run without that practice was tested, so this doesn't prove it. With only 28, a difference of one crash is luck.
+
+**The 113 trained-on crashes** (checked later, on 2026-12-30): the same test from the crashes both models practised on, 104 of them with keyboard corrections.
+
+| | Crashed of 113, best checkpoint | Crashed of 113, final model |
+|---|---|---|
+| Before | not tested | 113 (its own crashes) |
+| With corrections | 5 (4%) | 7 (6%) |
+| Control, without | 8 (7%) | 15 (13%) |
+
+On the exact situations it was shown, the corrected model did a little better, most clearly at the final checkpoint (7 against 15). But that edge didn't carry over to the held-out crashes or to new roads. So the corrections taught it those spots a bit, without anything general.
 
 The model learned the corrections: the share where its top move matched the person's rose from 62% to 94–98%. But it drove worse than the control, and **the longer it trained, the worse it got**:
 
