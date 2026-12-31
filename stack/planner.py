@@ -91,14 +91,18 @@ CHANGE_SECONDS = 2.0  # how long that lane change takes (--drift)
 worker_env = None
 one_frame_env = None  # for --check-every: the same road, but one frame per step
 forecaster_net = None
+stepwise_net = None  # for --predict stepwise
 
 
-def start_worker(env_config: dict, net_folder: str | None) -> None:
+def start_worker(env_config: dict, net_folder: str | None, stepwise_folder: str | None = None) -> None:
     """Runs once in each worker process: remember the road settings and load the Forecaster."""
-    global forecaster_net
+    global forecaster_net, stepwise_net
     config.ENV_CONFIG = env_config
     if net_folder:
         forecaster_net = PathNet.load(Path(net_folder) / "net.npz")
+    if stepwise_folder:
+        from stack import stepwise
+        stepwise_net = stepwise.Net.load(Path(stepwise_folder) / "net.npz")
 
 
 def get_env() -> gym.Env:
@@ -202,6 +206,15 @@ def guessed_paths(sim, predict: str, min_prob: float, details: bool = False, dri
     positions = np.array([car.position for car in cars])
     velocities = np.array([[car.speed * np.cos(car.heading), car.speed * np.sin(car.heading)] for car in cars])
     frame_times = np.arange(1, HORIZON * frames + 1) / frames  # 0.2, 0.4, ... 6.0 seconds
+
+    if predict == "stepwise":
+        # One path per car: the step-by-step predictor drives every car for HORIZON seconds (stack/stepwise.py).
+        from stack import stepwise
+        paths = stepwise.rolled_paths(sim, stepwise_net, HORIZON)
+        n = len(cars)
+        if details:
+            return paths, np.arange(n), np.ones(n), np.ones(n, bool)
+        return paths
 
     if predict == "constant-velocity":
         # One path per car: it keeps its current velocity. position + velocity * time, for every frame.
@@ -776,7 +789,9 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--episodes", type=int, default=200)
     parser.add_argument("--seed", type=int, default=2_000_000, help="First layout (the unseen-layout set by default).")
-    parser.add_argument("--predict", choices=["paths", "constant-velocity"], default="paths")
+    parser.add_argument("--predict", choices=["paths", "constant-velocity", "stepwise"], default="paths")
+    parser.add_argument("--stepwise", type=Path,
+                        help="For --predict stepwise: a step-by-step predictor net folder (stack/stepwise.py).")
     parser.add_argument("--paths", type=Path, help="A stack/forecaster.py net folder, for --predict paths.")
     parser.add_argument("--min-prob", type=float, default=0.1, help="Paths less likely than this are ignored.")
     parser.add_argument("--depth", type=int, default=3, help="Decisions planned ahead.")
@@ -818,6 +833,8 @@ def parse_args():
     args = parser.parse_args()
     if (args.predict == "paths") != (args.paths is not None):
         parser.error("--paths goes with --predict paths, and only with it")
+    if (args.predict == "stepwise") != (args.stepwise is not None):
+        parser.error("--stepwise goes with --predict stepwise, and only with it")
     return args
 
 
@@ -840,7 +857,7 @@ def main():
     results = []
     net_folder = str(args.paths) if args.paths else None
     jobs = [(layout, args) for layout in layouts]
-    with Pool(args.workers, initializer=start_worker, initargs=(config.ENV_CONFIG, net_folder)) as pool:
+    with Pool(args.workers, initializer=start_worker, initargs=(config.ENV_CONFIG, net_folder, str(args.stepwise) if args.stepwise else None)) as pool:
         for done, result in enumerate(pool.imap(drive_one_road, jobs), 1):
             results.append(result)
             if done % max(1, len(layouts) // 10) == 0 or done == len(layouts):

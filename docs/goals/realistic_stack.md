@@ -208,6 +208,8 @@ rather than one guess keeps the planner from betting on a single future, the
 trap the step-by-step learned predictor fell into (25%). This realistic planner
 is nearly as safe as the one that knows the future, though about 35 m shorter.
 
+**Head-to-head in one Planner (2026-12-30).** The step-by-step predictor, brought back as `stack/stepwise.py` and rolled forward 6 s into one path per car, in the simulator-free Planner with no safety rules, speeds 0 to 30, all 1,000 layouts: **22.3%, 942 m**. Same Planner: constant velocity 7.4%, 1,069 m; 1-path Forecaster 2.8%, 1,114 m; 3-path Forecaster 1.9%, 1,121 m (both old results reproduced exactly). So the step-by-step design, not the old simulator-based planner, caused its 25%; predicting the whole path at once gave most of the gain.
+
 **Why the 19 crashes happened (2026-12-24, `stack/plan_viewer.py` and traces).**
 13 were the Planner's fault: the car it hit followed its forecast within about 0.5 m,
 but it kept choosing "keep going now, slow down or change lane next second". Safety

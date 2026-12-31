@@ -289,7 +289,30 @@ def explain(sim, paths, cars, probs, moves, plan, args, weights=None, hard=None)
         near = ((gap[..., 0] < pp.CAR_LENGTH + RELEVANT) & (gap[..., 1] < pp.CAR_WIDTH + args.margin_y)).any(1)
         relevant |= set(cars[near].tolist())
 
-    return dict(why=why, relevant=relevant, brake_block=chosen["brake_block"])
+    return dict(why=why, relevant=relevant, brake_block=chosen["brake_block"],
+                ranking=ranking_line(moves[0], chosen, turned_down, frames))
+
+
+SHOW_RANKING = False  # --ranking
+
+
+def ranking_line(chosen_move, chosen, turned_down, frames) -> str:
+    """For --ranking: every move we could make now, the chosen one first, then the rest best first.
+
+    Each shows how far the best plan starting with it goes in 5 s, or when it first comes too close.
+    """
+    def words(move, measured, chosen=False):
+        name = PLAIN[move].upper() if chosen else PLAIN[move]
+        if measured["hit"] is not None:
+            return f"{name}: too close in {(measured['hit'] + 1) / frames:.1f} s"
+        extra = " (no safe way to brake)" if measured["no_brake"] else ""
+        return f"{name} {measured['metres']:.0f} m{extra}"
+
+    # Clear moves by distance, then those with no safe way to brake, then those that come too close (later is better).
+    rest = sorted(turned_down, key=lambda t: (t[2]["hit"] is not None, t[2]["no_brake"],
+                                              -(t[2]["hit"] or 0), -t[2]["metres"]))
+    entries = [words(chosen_move, chosen, chosen=True) + " (chosen)"] + [words(m, measured) for m, _r, measured in rest]
+    return "Ranking: " + "   ".join(f"{i}. {e}" for i, e in enumerate(entries, 1))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -303,9 +326,10 @@ class View:
         self.simple = simple
         self.sim = sim
         self.lanes = sim.config["lanes_count"]
-        self.fig, self.ax = plt.subplots(figsize=(16, 4.9 if simple else 4.2), dpi=80)
+        tall = simple and SHOW_RANKING  # one more line of text on top
+        self.fig, self.ax = plt.subplots(figsize=(16, 5.4 if tall else 4.9 if simple else 4.2), dpi=80)
         if simple:
-            self.fig.subplots_adjust(left=0.02, right=0.99, top=0.72, bottom=0.14)
+            self.fig.subplots_adjust(left=0.02, right=0.99, top=0.66 if tall else 0.72, bottom=0.13 if tall else 0.14)
         else:
             self.fig.subplots_adjust(left=0.02, right=0.99, top=0.80, bottom=0.17)
         self.frames = []
@@ -383,6 +407,8 @@ class View:
         title = self.caption
         if d is not None and "why" in d:
             title += "\n" + d["why"]
+        if d is not None and "ranking" in d and SHOW_RANKING:
+            title += "\n" + d["ranking"]
         ax.set_title(title, fontsize=12, loc="left")
         ax.set_xlabel("BLUE = us and our plan   COLOURED = cars that matter, with their guessed paths "
                       "(more solid = more likely)   GREY = cars that don't", fontsize=10)
@@ -610,15 +636,22 @@ def main():
     parser.add_argument("--until", type=float, help="Show the first N seconds instead (for before/after videos).")
     parser.add_argument("--simple", action="store_true",
                         help="Fewer lines: no time dots or outlines, nearby cars' forecasts only, plain-words plan.")
+    parser.add_argument("--ranking", action="store_true",
+                        help="With --simple: add a line ranking every move we could make now, with how far its best plan goes.")
     cli = parser.parse_args()
+    global SHOW_RANKING
+    SHOW_RANKING = cli.ranking and cli.simple
 
     results = json.loads((cli.run_dir / "results.json").read_text())
     args = argparse.Namespace(**results["args"])  # the options the run used
-    pp.start_worker(results["env_config"], args.paths if args.predict == "paths" else None)
+    pp.start_worker(results["env_config"], args.paths if args.predict == "paths" else None,
+                    getattr(args, "stepwise", None) if args.predict == "stepwise" else None)
     episodes = {episode["layout"]: episode for episode in results["episodes"]}
     layouts = cli.layouts or [episode["layout"] for episode in results["episodes"] if episode["crashed"]]
 
     out = cli.run_dir / ("plan_view_simple" if cli.simple else "plan_view")
+    if SHOW_RANKING:
+        out = out.with_name(out.name + "_ranking")
     if cli.until is not None:
         out = out.with_name(out.name + f"_first{cli.until:g}s")
     out.mkdir(exist_ok=True)

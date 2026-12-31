@@ -28,6 +28,17 @@ Replaying all 19 crashes of the rule-free Planner (1.9%) in the Plan viewer show
 
 ([MP4](media/zero_crash_keepbrake_road143.mp4))
 
+**Why it didn't just turn right: the Planner's view.** The same "before" drive in the Plan viewer, last 6 s. Each frame shows the plan (blue), the guessed paths of nearby cars, why every other move lost, and a ranking of every move it could make now, with how far each one's best plan goes in 5 s:
+
+![Plan viewer: road 2000143 before keep-brake](media/zero_crash_planview_road143.gif)
+
+([MP4](media/zero_crash_planview_road143.mp4))
+
+- **Seconds 14 and 15:** turning right was safe ("clear of every guess"), but the ranking shows it tied with keeping going (150 m each), and the tie went to keep going. So the plan was always "keep going, *then* change right".
+- **Second 17:** no safe plan was left: every move came too close to the car ahead's guessed path. With no rule for that case it did its default move, keep going, and crashed.
+
+So it never chose to ram the car: the turn kept being put off until it was too late. Keep-brake stops this, because keeping going at 30 m/s behind a slower car fails the "can I still brake safely?" check early.
+
 ## Rules 2–4: closing the last gaps
 
 Each remaining crash was replayed, and each rule targets one pattern:
