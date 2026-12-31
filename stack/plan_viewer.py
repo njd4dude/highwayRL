@@ -24,6 +24,17 @@ With --simple, made to see WHY the Planner chose its plan:
 - a plain-words line saying, for each other first move, why its best plan lost: which
   car's guess came too close and when, or how much shorter it was.
 
+With --simple --meet, made to see WHERE each too-close plan meets the other car:
+- for the chosen plan and the best plan for each other first move, if it comes too close, dashed
+  boxes of our car and the other car at the first too-close moment, joined by a red line; a move
+  that lost also gets its route as a thin dotted blue line;
+- on RE-PLANNED frames, the old plan (the one the 0.2 s check rejected) as black dashes, driven
+  from now as the check drives it, with its box where it first meets the fresh guesses;
+- plans that hit the same guess at the same moment share one numbered red circle, and a panel under
+  the road lists each number: which plans (by their full move sequence), whose guess, when, and the
+  bumper and side gaps.
+  (Not shown: plans that lost only on distance, later clashes of a plan, braking-check failures.)
+
 The road is stretched across (lanes look wider than they are) so 200 m fit.
 
     python -m stack.plan_viewer runs/fast_highway/path_planner/<run>              # its crashes
@@ -304,8 +315,83 @@ def explain(sim, paths, cars, probs, moves, plan, args, weights=None, hard=None)
         if abs(car.position[0] - us[0]) < pp.CAR_LENGTH + RELEVANT and abs(car.position[1] - us[1]) < LANE_GAP:
             relevant.add(number)
 
-    return dict(why=why, relevant=relevant, brake_block=chosen["brake_block"],
-                ranking=ranking_line(moves[0], chosen, turned_down, frames))
+    result = dict(why=why, relevant=relevant, brake_block=chosen["brake_block"],
+                  ranking=ranking_line(moves[0], chosen, turned_down, frames))
+    if SHOW_MEET:
+        add_meets(result, sim, paths, cars, probs, moves, chosen, turned_down, args)
+    return result
+
+
+SHOW_MEET = False  # --meet
+PREVIOUS_DECISION = {}  # for --meet: the frame and moves of the last decision (reset for each road)
+PANEL_INCHES = 1.6  # for --meet: room under the road for the numbered list
+
+
+def old_plan_route(sim, moves, frames_left, args) -> np.ndarray:
+    """For --meet: where our car goes on the old plan from now, as the Planner's 0.2 s check drives it:
+    finish the current move, then the plan's later moves, then the tail (keep going)."""
+    frames = pp.frames_per_decision()
+    ego = pp.Ego(sim, getattr(args, "cancel", False))
+    route = [ego.car.position.copy()]
+    route += [p.copy() for p in ego.drive(pp.IDLE, frames_left)]
+    for move in moves[1:]:
+        route += [p.copy() for p in ego.drive(move, frames)]
+    route += [p.copy() for p in ego.drive(pp.IDLE, args.tail * frames)]
+    return np.array(route)
+
+
+def add_meets(result, sim, paths, cars, probs, moves, chosen, turned_down, args) -> None:
+    """For --meet: add `meets` (where each too-close plan first meets a guess) and `old` (on a re-plan,
+    the plan the check rejected) to explain()'s result, and the cars they meet to `relevant`."""
+    frames = pp.frames_per_decision()
+    meets = []
+    entries = [(list(moves), chosen, True)] + [([m] + list(rest), measured, False) for m, rest, measured in turned_down]
+    for sequence, measured, is_chosen in entries:
+        hit = measured["hit"]
+        if hit is None or hit >= paths.shape[1]:
+            continue
+        ours = measured["route"][hit + 1]
+        j = first_too_close_path(paths, ours, hit, args)
+        if j is None:
+            continue
+        words = " > ".join(PLAIN[x] for x in sequence)
+        meets.append(dict(move=words.upper() if is_chosen else words, chosen=is_chosen, seconds=(hit + 1) / frames,
+                          ours=ours, theirs=paths[j, hit], car=int(cars[j]), chance=float(probs[j]), path=int(j),
+                          route=measured["route"][:hit + 2]))
+
+    # A re-plan (less than a second since the last decision): the old plan, and where it meets the fresh guesses.
+    result["old"] = None
+    now = round(sim.time * sim.config["policy_frequency"])  # frames so far
+    if PREVIOUS_DECISION and 0 < now - PREVIOUS_DECISION["frame"] < frames:
+        old_moves = PREVIOUS_DECISION["moves"]
+        route = old_plan_route(sim, old_moves, frames - (now - PREVIOUS_DECISION["frame"]), args)
+        old = dict(route=route, words=" > ".join(PLAIN[m] for m in old_moves), meet=None)
+        for g in range(min(len(route) - 1, paths.shape[1])):
+            j = first_too_close_path(paths, route[g + 1], g, args)
+            if j is not None:
+                old["meet"] = dict(move="OLD PLAN", words=old["words"], chosen=False, seconds=(g + 1) / frames,
+                                   ours=route[g + 1], theirs=paths[j, g], car=int(cars[j]), chance=float(probs[j]),
+                                   path=int(j))
+                meets.insert(0, old["meet"])
+                break
+        result["old"] = old
+    PREVIOUS_DECISION.update(frame=now, moves=list(moves))
+    result["meets"] = meets
+    result["relevant"] = set(result["relevant"]) | {m["car"] for m in meets}
+
+
+def group_meets(meets: list) -> list:
+    """For --meet: plans that hit the same guess at the same moment become one group."""
+    groups = []
+    for m in meets:
+        for g in groups:
+            if g["path"] == m["path"] and abs(g["seconds"] - m["seconds"]) < 0.01:
+                g["members"].append(m)
+                break
+        else:
+            groups.append(dict(path=m["path"], seconds=m["seconds"], car=m["car"], chance=m["chance"],
+                               theirs=m["theirs"], members=[m]))
+    return groups
 
 
 SHOW_RANKING = False  # --ranking
@@ -352,6 +438,15 @@ class View:
         self.k = 0  # frames since that decision
         self.caption = ""
         self.recording = False
+        self.panel_texts = []
+        if simple and SHOW_MEET:  # room under the road for the numbered list
+            width, height = self.fig.get_size_inches()
+            top_in = (1 - self.fig.subplotpars.top) * height
+            bottom_in = self.fig.subplotpars.bottom * height
+            new_height = height + PANEL_INCHES
+            self.fig.set_size_inches(width, new_height)
+            self.fig.subplots_adjust(top=1 - top_in / new_height, bottom=(bottom_in + PANEL_INCHES) / new_height)
+            self.panel_top = PANEL_INCHES / new_height
 
     def _capture_frame(self) -> None:
         """highway-env calls this at every frame between decisions."""
@@ -385,8 +480,64 @@ class View:
         ax.tick_params(labelsize=8)
 
     def save_frame(self) -> None:
+        if self.simple and SHOW_MEET:
+            self.draw_meets()
         self.fig.canvas.draw()
         self.frames.append(np.asarray(self.fig.canvas.buffer_rgba())[..., :3].copy())
+
+    def draw_meets(self) -> None:
+        """--meet: the boxes where too-close plans meet a guess, numbered, and the list under the road."""
+        for text in self.panel_texts:
+            text.remove()
+        self.panel_texts = []
+        d = self.decision
+        if d is None or "meets" not in d:
+            return
+        ax, fig = self.ax, self.fig
+        left, right = ax.get_xlim()
+        old = d.get("old")
+        if old is not None:
+            ax.plot(old["route"][:, 0], old["route"][:, 1], color="black", linewidth=2.5, linestyle=(0, (6, 3)),
+                    alpha=0.75, zorder=2.3)
+        lines = []
+        for number, g in enumerate(group_meets(d["meets"]), 1):
+            theirs = g["theirs"]
+            colour = car_colour(g["car"])
+            ax.add_patch(Rectangle((theirs[0] - pp.CAR_LENGTH / 2, theirs[1] - pp.CAR_WIDTH / 2), pp.CAR_LENGTH,
+                                   pp.CAR_WIDTH, facecolor=colour, alpha=0.18, edgecolor=colour, linestyle="--",
+                                   linewidth=2, zorder=6))
+            texts = []
+            for m in g["members"]:
+                ours = m["ours"]
+                is_old = m["move"] == "OLD PLAN"
+                if m.get("route") is not None and not m["chosen"]:
+                    ax.plot(m["route"][:, 0], m["route"][:, 1], color=OUR_BLUE, linewidth=1.6, linestyle=":",
+                            alpha=0.9, zorder=2.25)
+                our_colour = "black" if is_old else OUR_BLUE
+                ax.add_patch(Rectangle((ours[0] - pp.CAR_LENGTH / 2, ours[1] - pp.CAR_WIDTH / 2), pp.CAR_LENGTH,
+                                       pp.CAR_WIDTH, facecolor=our_colour, alpha=0.18, edgecolor=our_colour,
+                                       linestyle="--", linewidth=2, zorder=6))
+                ax.plot([ours[0], theirs[0]], [ours[1], theirs[1]], color="red", linewidth=1.5, zorder=7)
+                bumper = max(abs(theirs[0] - ours[0]) - pp.CAR_LENGTH, 0)
+                side = max(abs(theirs[1] - ours[1]) - pp.CAR_WIDTH, 0)
+                name = f"OLD PLAN ({m['words']})" if is_old else m["move"]
+                texts.append(f"{name} [{bumper:.1f} m bumper, {side:.1f} m side]")
+            spot = np.mean([g["theirs"]] + [m["ours"] for m in g["members"]], axis=0)
+            if left < spot[0] < right:
+                ax.text(spot[0], spot[1], str(number), ha="center", va="center", fontsize=10, fontweight="bold",
+                        color="white", zorder=10, clip_on=True,
+                        bbox=dict(boxstyle="circle,pad=0.25", facecolor="red", edgecolor="white"))
+            plans = "1 plan" if len(texts) == 1 else f"{len(texts)} plans"
+            lines.append(f"{number}.  {plans} hit car {g['car'] + 1}'s {g['chance']:.0%} guess at {g['seconds']:.1f} s:  "
+                         + ";   ".join(texts))
+        header = ("TOO CLOSE (numbered red circles on the road):  dashed boxes = where we and the other car would be;  "
+                  "dotted blue = a move that lost" + (";  black dashes = the OLD plan that stopped being safe" if old else ""))
+        if lines:
+            body = [header] + [textwrap.fill(line, 210, subsequent_indent="       ") for line in lines]
+        else:
+            body = [header, "   (every plan considered here stays clear of every guess)"]
+        self.panel_texts.append(fig.text(0.02, self.panel_top - 0.01, "\n".join(body), ha="left", va="top",
+                                         fontsize=9.5, color="#222", linespacing=1.45))
 
     def draw_simple(self) -> None:
         """--simple: the real scene now, the guessed paths of the cars that matter, our plan, and why."""
@@ -400,7 +551,11 @@ class View:
         if explained:  # faint lines: the whole route of each guess, and our plan
             for j in range(len(d["paths"])):
                 car = d["cars"][j]
-                if car in relevant:
+                if d["probs"][j] == pp.SAME_MERGE_CHANCE:  # a --same-merge path ("might change lanes now"): red dashes
+                    line = np.vstack([d["start"][car], d["paths"][j]])
+                    ax.plot(line[:, 0], line[:, 1], color="red", linewidth=2.5, linestyle=(0, (4, 3)),
+                            alpha=0.9, zorder=2.1)
+                elif car in relevant:
                     line = np.vstack([d["start"][car], d["paths"][j]])
                     ax.plot(line[:, 0], line[:, 1], color=car_colour(car), linewidth=2,
                             alpha=0.3 + 0.6 * d["probs"][j], zorder=2, solid_capstyle="round")
@@ -426,7 +581,10 @@ class View:
             title += "\n" + d["ranking"]
         ax.set_title(title, fontsize=12, loc="left")
         ax.set_xlabel("BLUE = us and our plan   COLOURED = cars that matter, with their guessed paths "
-                      "(more solid = more likely)   GREY = cars that don't", fontsize=10)
+                      "(more solid = more likely)   GREY = cars that don't"
+                      + ("   RED DASHES = same-merge check: might change lanes now"
+                         if d is not None and (np.asarray(d.get("probs", [])) == pp.SAME_MERGE_CHANCE).any() else ""),
+                      fontsize=10)
         self.save_frame()
 
     def draw(self) -> None:
@@ -524,6 +682,7 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False, unti
     sim = env.unwrapped
     view = View(sim, simple)
     sim.set_record_video_wrapper(view)
+    PREVIOUS_DECISION.clear()
     names = pp.MOVE_NAMES
     first_recorded_step = max(0, len(episode["actions"]) - last * steps_per_second)
     stop_step = None
@@ -551,7 +710,9 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False, unti
         replanned = False
         if decide or checking:
             paths, cars, probs, likely = pp.guessed_paths(sim, args.predict, args.min_prob, details=True,
-                                                          drift=getattr(args, "drift", 0.0), history=history)
+                                                          drift=getattr(args, "drift", 0.0), history=history,
+                                                          same_merge=pp.same_merge(args)[0],
+                                                          same_merge_ours=pp.same_merge(args)[1])
             weights = (cars, probs) if getattr(args, "room_prob", False) else None
             hard = pp.braking_paths(sim, paths, cars, args.brake_ahead) if getattr(args, "brake_ahead", 0) else None
             walls = pp.wall_paths(paths, probs, likely, args)
@@ -593,8 +754,11 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False, unti
         if clear:
             status = "plan stays clear"
         else:
-            seconds_clear = (hit + 1) / pp.frames_per_decision()
-            status = f"NO CLEAR PLAN: every plan comes too close; this one stays clear for {seconds_clear:.1f} s"
+            if hit is None:  # the redrawn route didn't find the frame (it happens on the frame a collision is locked in)
+                status = "NO CLEAR PLAN: every plan comes too close"
+            else:
+                seconds_clear = (hit + 1) / pp.frames_per_decision()
+                status = f"NO CLEAR PLAN: every plan comes too close; this one stays clear for {seconds_clear:.1f} s"
         if replanned:
             status = "RE-PLANNED (the plan stopped being safe)   " + status
         view.caption = (f"layout {layout}   {when}   {sim.vehicle.speed:.1f} m/s   {distance:.0f} m   "
@@ -662,9 +826,15 @@ def main():
                         help="Fewer lines: no time dots or outlines, nearby cars' forecasts only, plain-words plan.")
     parser.add_argument("--ranking", action="store_true",
                         help="With --simple: add a line ranking every move we could make now, with how far its best plan goes.")
+    parser.add_argument("--meet", action="store_true",
+                        help="With --simple: boxes where each too-close plan meets the other car, numbered, listed "
+                             "under the road (and the old plan on re-plans).")
     cli = parser.parse_args()
-    global SHOW_RANKING
+    global SHOW_RANKING, SHOW_MEET
     SHOW_RANKING = cli.ranking and cli.simple
+    SHOW_MEET = cli.meet and cli.simple
+    if cli.meet and not cli.simple:
+        parser.error("--meet needs --simple")
 
     results = json.loads((cli.run_dir / "results.json").read_text())
     args = argparse.Namespace(**results["args"])  # the options the run used
@@ -676,6 +846,8 @@ def main():
     out = cli.run_dir / ("plan_view_simple" if cli.simple else "plan_view")
     if SHOW_RANKING:
         out = out.with_name(out.name + "_ranking")
+    if SHOW_MEET:
+        out = out.with_name(out.name + "_meet")
     if cli.until is not None:
         out = out.with_name(out.name + f"_first{cli.until:g}s")
     out.mkdir(exist_ok=True)

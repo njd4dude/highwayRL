@@ -1,0 +1,173 @@
+diff --git a/stack/plan_viewer.py b/stack/plan_viewer.py
+index 808f80a..e16ae6c 100644
+--- a/stack/plan_viewer.py
++++ b/stack/plan_viewer.py
+@@ -400,7 +400,11 @@ class View:
+         if explained:  # faint lines: the whole route of each guess, and our plan
+             for j in range(len(d["paths"])):
+                 car = d["cars"][j]
+-                if car in relevant:
++                if d["probs"][j] == pp.CUT_IN_CHANCE:  # a --cut-in path ("might change lanes now"): red dashes
++                    line = np.vstack([d["start"][car], d["paths"][j]])
++                    ax.plot(line[:, 0], line[:, 1], color="red", linewidth=2.5, linestyle=(0, (4, 3)),
++                            alpha=0.9, zorder=2.1)
++                elif car in relevant:
+                     line = np.vstack([d["start"][car], d["paths"][j]])
+                     ax.plot(line[:, 0], line[:, 1], color=car_colour(car), linewidth=2,
+                             alpha=0.3 + 0.6 * d["probs"][j], zorder=2, solid_capstyle="round")
+@@ -426,7 +430,10 @@ class View:
+             title += "\n" + d["ranking"]
+         ax.set_title(title, fontsize=12, loc="left")
+         ax.set_xlabel("BLUE = us and our plan   COLOURED = cars that matter, with their guessed paths "
+-                      "(more solid = more likely)   GREY = cars that don't", fontsize=10)
++                      "(more solid = more likely)   GREY = cars that don't"
++                      + ("   RED DASHES = might change lanes now (--cut-in)"
++                         if d is not None and (np.asarray(d.get("probs", [])) == pp.CUT_IN_CHANCE).any() else ""),
++                      fontsize=10)
+         self.save_frame()
+ 
+     def draw(self) -> None:
+@@ -551,7 +558,9 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False, unti
+         replanned = False
+         if decide or checking:
+             paths, cars, probs, likely = pp.guessed_paths(sim, args.predict, args.min_prob, details=True,
+-                                                          drift=getattr(args, "drift", 0.0), history=history)
++                                                          drift=getattr(args, "drift", 0.0), history=history,
++                                                          cut_in=getattr(args, "cut_in", 0.0),
++                                                          cut_in_ours=getattr(args, "cut_in_ours", False))
+             weights = (cars, probs) if getattr(args, "room_prob", False) else None
+             hard = pp.braking_paths(sim, paths, cars, args.brake_ahead) if getattr(args, "brake_ahead", 0) else None
+             walls = pp.wall_paths(paths, probs, likely, args)
+diff --git a/stack/planner.py b/stack/planner.py
+index 84f026c..ab89ac8 100644
+--- a/stack/planner.py
++++ b/stack/planner.py
+@@ -44,6 +44,10 @@ Options (all off unless you ask for them):
+   --min-prob P      Ignore guessed paths less likely than P (each car's likeliest is always kept).
+   --cancel          Allow the move back halfway through a lane change out of the top or bottom lane
+                     (moves were counted from the lane we're in, so "back" looked like leaving the road).
++  --cut-in R        Each car within R metres of us along the road also gets a path where it starts a
++                    lane change now, into each lane next to it (simulator's own steering). Only cars
++                    in other lanes than ours, into lanes other than ours.
++  --cut-in-ours     For --cut-in, also into the lane we're in.
+   --check-every N   Between decisions, every N frames (0.2 s each): get fresh guesses and check the
+                     plan we're following still stays clear (and, with --keep-brake, can still brake).
+                     If it doesn't, plan again right away. The next decision is then 1 s later.
+@@ -69,6 +73,7 @@ import gymnasium as gym
+ import highway_env
+ import numpy as np
+ from highway_env.road.road import Road
++from highway_env.vehicle.controller import ControlledVehicle
+ 
+ from stack.forecaster import HORIZON, LANE_WIDTH, PathNet, features, snapshot
+ 
+@@ -191,7 +196,7 @@ def finished_lane_changes(paths: np.ndarray, frame_times: np.ndarray, lanes: int
+ 
+ 
+ def guessed_paths(sim, predict: str, min_prob: float, details: bool = False, drift: float = 0.0,
+-                  history: dict | None = None):
++                  history: dict | None = None, cut_in: float = 0.0, cut_in_ours: bool = False):
+     """Every guessed path of the other cars, as an array: paths x frames x (x, y).
+ 
+     There's one position per frame (0.2 s) for the next HORIZON seconds.
+@@ -257,11 +262,60 @@ def guessed_paths(sim, predict: str, min_prob: float, details: bool = False, dri
+         path_chance = np.concatenate([path_chance, path_chance[came_from]])
+         path_is_likeliest = np.concatenate([path_is_likeliest, np.zeros(len(came_from), bool)])
+ 
++    if cut_in > 0:  # a car near a lane we could move into might move into it too, right now
++        extra, came_from = cut_in_paths(sim, cars, cut_in, cut_in_ours, len(frame_times))
++        if len(extra):
++            paths = np.concatenate([paths, extra])
++            path_car = np.concatenate([path_car, came_from])
++            path_chance = np.concatenate([path_chance, np.full(len(came_from), CUT_IN_CHANCE)])
++            path_is_likeliest = np.concatenate([path_is_likeliest, np.zeros(len(came_from), bool)])
++
+     if details:
+         return paths, path_car, path_chance, path_is_likeliest
+     return paths
+ 
+ 
++CUT_IN_CHANCE = 0.01  # the chance given to a --cut-in path (it only matters for --room-prob)
++
++
++def cut_in_paths(sim, cars: list, reach: float, ours_too: bool, frame_count: int):
++    """For --cut-in: for each car within `reach` metres of us along the road, a path where it starts a lane
++    change now, into each lane next to it, keeping its speed. The lane change uses the simulator's own steering.
++
++    Only cars in other lanes than ours, and only into lanes other than ours, unless ours_too.
++    Returns (paths, path_car): frame_count positions per path, one per frame from 0.2 s on.
++    """
++    seconds_per_frame = 1 / config.ENV_CONFIG.get("simulation_frequency", 5)
++    lanes = sim.config["lanes_count"]
++    our_lane = sim.vehicle.lane_index[2]
++    paths, path_car = [], []
++    for index, other in enumerate(cars):
++        if abs(other.position[0] - sim.vehicle.position[0]) > reach:
++            continue
++        start, end, lane = other.lane_index
++        if lane == our_lane and not ours_too:
++            continue  # a car in our lane moving out can't cut into a lane we're entering beside it
++        for new_lane in (lane - 1, lane + 1):
++            if not 0 <= new_lane < lanes or (new_lane == our_lane and not ours_too):
++                continue
++            car = copy.copy(other)
++            car.position = other.position.copy()
++            car.action = dict(other.action)
++            car.impact, car.crashed = None, False
++            car.target_lane_index = (start, end, new_lane)
++            car.target_speed = other.speed
++            path = np.zeros((frame_count, 2))
++            for frame in range(frame_count):
++                ControlledVehicle.act(car)
++                car.step(seconds_per_frame)
++                path[frame] = car.position
++            paths.append(path)
++            path_car.append(index)
++    if not paths:
++        return np.zeros((0, frame_count, 2)), np.zeros(0, int)
++    return np.stack(paths), np.array(path_car)
++
++
+ def braking_paths(sim, paths: np.ndarray, path_car: np.ndarray, deceleration: float) -> np.ndarray:
+     """For --brake-ahead: each path of a car ahead of us, redone as if that car brakes at `deceleration` m/s^2
+     from now until it stops (keeping the same sideways track).
+@@ -643,7 +697,8 @@ def plan_still_safe(ego: Ego, paths: np.ndarray, moves: list, frames_left: int,
+ def fresh_guesses(sim, args, history):
+     """The Forecaster's guesses now, plus what the options build from them: (paths, weights, hard, walls)."""
+     paths, path_car, path_chance, path_is_likeliest = guessed_paths(
+-        sim, args.predict, args.min_prob, details=True, drift=option(args, "drift", 0.0), history=history)
++        sim, args.predict, args.min_prob, details=True, drift=option(args, "drift", 0.0), history=history,
++        cut_in=option(args, "cut_in", 0.0), cut_in_ours=option(args, "cut_in_ours", False))
+     weights = (path_car, path_chance) if option(args, "room_prob", False) else None
+     hard = None
+     if option(args, "brake_ahead", 0):
+@@ -729,7 +784,8 @@ def drive_one_road(job: tuple) -> dict:
+ 
+     while True:
+         paths, path_car, path_chance, path_is_likeliest = guessed_paths(
+-            sim, args.predict, args.min_prob, details=True, drift=option(args, "drift", 0.0), history=history)
++            sim, args.predict, args.min_prob, details=True, drift=option(args, "drift", 0.0), history=history,
++            cut_in=option(args, "cut_in", 0.0), cut_in_ours=option(args, "cut_in_ours", False))
+         history = snapshot(sim)
+ 
+         weights = (path_car, path_chance) if option(args, "room_prob", False) else None
+@@ -777,6 +833,8 @@ def run_folder_name(args, speeds: str) -> str:
+         name += f"_check{args.check_every}"
+     if args.cancel:
+         name += "_cancel"
++    if option(args, "cut_in", 0.0):
++        name += f"_cutin{args.cut_in:g}" + ("ours" if args.cut_in_ours else "")
+     name += f"_my{args.margin_y:g}"
+     if args.paths:
+         name += f"_p{args.min_prob:g}"
+@@ -820,6 +878,10 @@ def parse_args():
+                              "the keep-brake check and room cost still count every path (0: every path is a wall).")
+     parser.add_argument("--keep-brake", action="store_true",
+                         help="Prefer first moves after which braking alone still stays clear (a fail-safe).")
++    parser.add_argument("--cut-in", type=float, default=0.0,
++                        help="Metres: each car this close along the road also gets paths where it changes lanes now (0: off).")
++    parser.add_argument("--cut-in-ours", action="store_true",
++                        help="For --cut-in, also into the lane we're in (otherwise only into other lanes).")
+     parser.add_argument("--cancel", action="store_true",
+                         help="Halfway through a lane change out of an edge lane, allow the move back.")
+     parser.add_argument("--check-every", type=int, default=0,

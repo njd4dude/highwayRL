@@ -44,6 +44,11 @@ Options (all off unless you ask for them):
   --min-prob P      Ignore guessed paths less likely than P (each car's likeliest is always kept).
   --cancel          Allow the move back halfway through a lane change out of the top or bottom lane
                     (moves were counted from the lane we're in, so "back" looked like leaving the road).
+  --same-merge R    The same-merge check: each car within R metres of us along the road also gets a path where it starts a
+                    lane change now, into each lane next to it (simulator's own steering). Only cars
+                    in other lanes than ours, into lanes other than ours.
+  --same-merge-ours For --same-merge, also into the lane we're in.
+                    (--cut-in and --cut-in-ours are the old names, still accepted.)
   --check-every N   Between decisions, every N frames (0.2 s each): get fresh guesses and check the
                     plan we're following still stays clear (and, with --keep-brake, can still brake).
                     If it doesn't, plan again right away. The next decision is then 1 s later.
@@ -69,6 +74,7 @@ import gymnasium as gym
 import highway_env
 import numpy as np
 from highway_env.road.road import Road
+from highway_env.vehicle.controller import ControlledVehicle
 
 from stack.forecaster import HORIZON, LANE_WIDTH, PathNet, features, snapshot
 
@@ -191,7 +197,7 @@ def finished_lane_changes(paths: np.ndarray, frame_times: np.ndarray, lanes: int
 
 
 def guessed_paths(sim, predict: str, min_prob: float, details: bool = False, drift: float = 0.0,
-                  history: dict | None = None):
+                  history: dict | None = None, same_merge: float = 0.0, same_merge_ours: bool = False):
     """Every guessed path of the other cars, as an array: paths x frames x (x, y).
 
     There's one position per frame (0.2 s) for the next HORIZON seconds.
@@ -257,9 +263,64 @@ def guessed_paths(sim, predict: str, min_prob: float, details: bool = False, dri
         path_chance = np.concatenate([path_chance, path_chance[came_from]])
         path_is_likeliest = np.concatenate([path_is_likeliest, np.zeros(len(came_from), bool)])
 
+    if same_merge > 0:  # the same-merge check: a car near a lane we could move into might move into it too, now
+        extra, came_from = same_merge_paths(sim, cars, same_merge, same_merge_ours, len(frame_times))
+        if len(extra):
+            paths = np.concatenate([paths, extra])
+            path_car = np.concatenate([path_car, came_from])
+            path_chance = np.concatenate([path_chance, np.full(len(came_from), SAME_MERGE_CHANCE)])
+            path_is_likeliest = np.concatenate([path_is_likeliest, np.zeros(len(came_from), bool)])
+
     if details:
         return paths, path_car, path_chance, path_is_likeliest
     return paths
+
+
+SAME_MERGE_CHANCE = 0.01  # the chance given to a --same-merge path (it only matters for --room-prob)
+
+
+def same_merge(args) -> tuple[float, bool]:
+    """The --same-merge options (runs saved before the rename call them cut_in)."""
+    return (option(args, "same_merge", option(args, "cut_in", 0.0)),
+            option(args, "same_merge_ours", option(args, "cut_in_ours", False)))
+
+
+def same_merge_paths(sim, cars: list, reach: float, ours_too: bool, frame_count: int):
+    """For --same-merge (the same-merge check): for each car within `reach` metres of us along the road, a path where it starts a lane
+    change now, into each lane next to it, keeping its speed. The lane change uses the simulator's own steering.
+
+    Only cars in other lanes than ours, and only into lanes other than ours, unless ours_too.
+    Returns (paths, path_car): frame_count positions per path, one per frame from 0.2 s on.
+    """
+    seconds_per_frame = 1 / config.ENV_CONFIG.get("simulation_frequency", 5)
+    lanes = sim.config["lanes_count"]
+    our_lane = sim.vehicle.lane_index[2]
+    paths, path_car = [], []
+    for index, other in enumerate(cars):
+        if abs(other.position[0] - sim.vehicle.position[0]) > reach:
+            continue
+        start, end, lane = other.lane_index
+        if lane == our_lane and not ours_too:
+            continue  # a car in our lane moving out can't cut into a lane we're entering beside it
+        for new_lane in (lane - 1, lane + 1):
+            if not 0 <= new_lane < lanes or (new_lane == our_lane and not ours_too):
+                continue
+            car = copy.copy(other)
+            car.position = other.position.copy()
+            car.action = dict(other.action)
+            car.impact, car.crashed = None, False
+            car.target_lane_index = (start, end, new_lane)
+            car.target_speed = other.speed
+            path = np.zeros((frame_count, 2))
+            for frame in range(frame_count):
+                ControlledVehicle.act(car)
+                car.step(seconds_per_frame)
+                path[frame] = car.position
+            paths.append(path)
+            path_car.append(index)
+    if not paths:
+        return np.zeros((0, frame_count, 2)), np.zeros(0, int)
+    return np.stack(paths), np.array(path_car)
 
 
 def braking_paths(sim, paths: np.ndarray, path_car: np.ndarray, deceleration: float) -> np.ndarray:
@@ -643,7 +704,8 @@ def plan_still_safe(ego: Ego, paths: np.ndarray, moves: list, frames_left: int, 
 def fresh_guesses(sim, args, history):
     """The Forecaster's guesses now, plus what the options build from them: (paths, weights, hard, walls)."""
     paths, path_car, path_chance, path_is_likeliest = guessed_paths(
-        sim, args.predict, args.min_prob, details=True, drift=option(args, "drift", 0.0), history=history)
+        sim, args.predict, args.min_prob, details=True, drift=option(args, "drift", 0.0), history=history,
+        same_merge=same_merge(args)[0], same_merge_ours=same_merge(args)[1])
     weights = (path_car, path_chance) if option(args, "room_prob", False) else None
     hard = None
     if option(args, "brake_ahead", 0):
@@ -729,7 +791,8 @@ def drive_one_road(job: tuple) -> dict:
 
     while True:
         paths, path_car, path_chance, path_is_likeliest = guessed_paths(
-            sim, args.predict, args.min_prob, details=True, drift=option(args, "drift", 0.0), history=history)
+            sim, args.predict, args.min_prob, details=True, drift=option(args, "drift", 0.0), history=history,
+            same_merge=same_merge(args)[0], same_merge_ours=same_merge(args)[1])
         history = snapshot(sim)
 
         weights = (path_car, path_chance) if option(args, "room_prob", False) else None
@@ -777,6 +840,8 @@ def run_folder_name(args, speeds: str) -> str:
         name += f"_check{args.check_every}"
     if args.cancel:
         name += "_cancel"
+    if same_merge(args)[0]:
+        name += f"_samemerge{same_merge(args)[0]:g}" + ("ours" if same_merge(args)[1] else "")
     name += f"_my{args.margin_y:g}"
     if args.paths:
         name += f"_p{args.min_prob:g}"
@@ -820,6 +885,10 @@ def parse_args():
                              "the keep-brake check and room cost still count every path (0: every path is a wall).")
     parser.add_argument("--keep-brake", action="store_true",
                         help="Prefer first moves after which braking alone still stays clear (a fail-safe).")
+    parser.add_argument("--same-merge", "--cut-in", dest="same_merge", type=float, default=0.0,
+                        help="The same-merge check, in metres: each car this close along the road, in another lane, also gets paths where it changes lanes now (0: off).")
+    parser.add_argument("--same-merge-ours", "--cut-in-ours", dest="same_merge_ours", action="store_true",
+                        help="For --same-merge, also into the lane we're in (otherwise only into other lanes).")
     parser.add_argument("--cancel", action="store_true",
                         help="Halfway through a lane change out of an edge lane, allow the move back.")
     parser.add_argument("--check-every", type=int, default=0,
