@@ -256,10 +256,18 @@ def explain(sim, paths, cars, probs, moves, plan, args, weights=None, hard=None)
     ego = pp.Ego(sim, getattr(args, "cancel", False))
     start = ego.save()
 
-    def pad(sequence):  # every sequence is measured for the whole plan plus its tail, keeping on at the end
-        return sequence + [pp.IDLE] * (args.depth - len(sequence) + args.tail)
+    def measured_with_tail(sequence):
+        """Measure the whole plan plus its tail. Like the Planner's check_tail, the tail keeps going,
+        or brakes if keeping going comes too close during the tail."""
+        plan_frames = args.depth * frames
+        keep = measure(sim, paths, cars, probs, sequence + [pp.IDLE] * (args.depth - len(sequence) + args.tail),
+                       args, weights, hard)
+        if not args.tail or keep["hit"] is None or keep["hit"] < plan_frames or len(sequence) < args.depth:
+            return keep
+        brake = measure(sim, paths, cars, probs, sequence + [pp.SLOWER] * args.tail, args, weights, hard)
+        return brake if brake["hit"] is None else keep
 
-    chosen = measure(sim, paths, cars, probs, pad(list(moves)), args, weights, hard)
+    chosen = measured_with_tail(list(moves))
 
     # The best plan for each other first move.
     turned_down = []
@@ -272,7 +280,7 @@ def explain(sim, paths, cars, probs, moves, plan, args, weights=None, hard=None)
         rest = []
         if args.depth > 1:
             rest = pp.plan(ego, paths, ego.save(), args.depth - 1, frames, args, weights)[1]
-        measured = measure(sim, paths, cars, probs, pad([move] + rest), args, weights, hard)
+        measured = measured_with_tail([move] + rest)
         turned_down.append((move, rest, measured))
 
     # Moves that came too close first, then the ones that went farthest.
