@@ -6,7 +6,7 @@ What the loop must know that the code doesn't say.
 
 - A Planner (`stack/planner.py`) drives in highway-env using a Forecaster's guessed paths for the other cars. Experiments are mostly new Planner options.
 - Names: say Forecaster, Planner, Oracle, DQN driver, Plan viewer. Never "old/new planner".
-- The user ranks by **crashes first, then distance**. "0 crashes" means 0 on each of the 3 Forecasters. Report crashes per Forecaster (like 0/0/0), never added up as "3,000 drives".
+- The user ranks by **crashes first, then distance**. Since 2026-12-31 the judge uses one Forecaster (the first) on more roads: screen 1,000 roads, full 3,000, confirm 3,000 fresh. Report crashes per block of roads where it helps (like 0/1 for the screen's 1,000 and the 2,000 more). Results from before then used 3 Forecasters on 1,000 roads: not comparable.
 
 ## Past experiments: check before testing an idea
 
@@ -25,7 +25,7 @@ What the loop must know that the code doesn't say.
 ## Off limits
 
 - `research/judge.py`, `research/research.json`, `research/locks.json`, `research/best.json`: never edit.
-- Runs from the confirm stage (roads 5,000,000+): never open their folders or results.
+- Runs from the confirm stage (roads 7,000,000+): never open their folders or results. (Roads 5,000,000+ and 6,000,000+ were confirm roads until 2026-12-31 and have been opened; never use them for confirm again.)
 - `runs/fast_highway/paths/` (the Forecasters): never change.
 
 ## Git

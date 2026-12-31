@@ -1,5 +1,5 @@
 {
- "goal": "0 crashes first (on all 3 Forecasters), then the most distance per 40 s drive.",
+ "goal": "0 crashes first (on all the stage's roads, first Forecaster), then the most distance per 40 s drive.",
  "metrics": [
   {"name": "crashes", "better": "lower", "tie": 0, "surprise": 0},
   {"name": "distance_m", "better": "higher", "tie": 2, "surprise": 15}

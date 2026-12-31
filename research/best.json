@@ -35,7 +35,10 @@
    "roads": 1000,
    "stage": "screen",
    "imported": true
-  },
+  }
+ },
+ "history": [],
+ "cards_before_one_forecaster": {
   "full": {
    "crashes": 0,
    "distance_m": 840.62,
@@ -60,6 +63,5 @@
    "stage": "confirm",
    "minutes": 20.8
   }
- },
- "history": []
+ }
 }
