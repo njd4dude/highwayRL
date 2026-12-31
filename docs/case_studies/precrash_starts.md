@@ -1,6 +1,6 @@
 # Case study: training a reinforcement-learning driver on its own crashes
 
-A DQN driver crashed on 16% of drives. I restarted 30% of its training episodes a few seconds before its *own* past crashes. On crash situations it had never trained on, it went from crashing **every time** to crashing **38%** of the time, and its overall crash rate fell to about 11–12%. The write-up also records a confound I found afterwards, which limits what can be claimed.
+A DQN driver crashed on 16% of drives. I restarted 30% of its training episodes a few seconds before its *own* past crashes. On crash situations it had never trained on, it went from crashing **every time** to crashing **38%** of the time, and with more exploration (10–20%) its overall crash rate fell to about 11–12%. The write-up also records a confound I found afterwards, which limits what can be claimed.
 
 ## The setup
 
@@ -55,12 +55,13 @@ I had first left out crashes in the first 5 seconds, assuming they were unavoida
 
 **On the 200 fixed test roads (whole drives):**
 
-![Crash rate during training for 3 exploration settings](media/precrash_training.png)
+![Crash rate before and after pre-crash training, for 3 exploration settings](media/precrash_training.png)
 
-- At 5% exploration, the gain didn't last: the best checkpoint scored 12%, but later checkpoints swung between 15% and 24%.
-- **Raising exploration to 10% or 20%** made it stick. From 540k to 740k steps, crashes averaged about **17% at 5%, 12% at 10%, and 11% at 20%**.
+Each "after" bar is the average of 6 checkpoints from 540k to 740k steps, because single checkpoints are noisy: on 200 roads one crash is 0.5%, and scores swung by about ±4 points from one checkpoint to the next.
+
+- **At 5% exploration it didn't help:** about 18% on average, against 16% before. (The run's `best_model.zip` at 580k scored 12%, but no later checkpoint kept that.)
+- **At 10% or 20% exploration crashes fell** to about **12% and 11%** on average. Even so, single checkpoints still ranged from 8% to 17%.
 - **Distance didn't improve.** It stayed around 1,035–1,085 m, because the model drove slightly slower, which cancelled out the fewer crashes.
-- All runs levelled off by about 580k steps.
 
 ## A correction I found later
 
