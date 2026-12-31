@@ -60,6 +60,7 @@ DECISION_HOLD = 2  # extra frames on each new plan, to read it
 END_HOLD = 10  # extra frames at the end
 PLAIN = {0: "change left", 1: "keep going", 2: "change right", 3: "speed up", 4: "slow down"}
 NEAR = 60  # metres: with --simple, forecasts shown only for cars this close
+LANE_GAP = 5.0  # metres sideways: less than this from us means our lane or the next one
 RELEVANT = 15.0  # metres bumper to bumper: with --simple, cars whose guesses come this close to a plan are shown
 CAR_COLOURS = ["#ff7f0e", "#2ca02c", "#9467bd", "#8c564b", "#e377c2", "#bcbd22", "#00a86b", "#d4a017",
                "#006400", "#ff69b4", "#a0522d", "#808000", "#4b0082", "#ff4500"]  # nothing blue (ours) or red (crash)
@@ -296,6 +297,12 @@ def explain(sim, paths, cars, probs, moves, plan, args, weights=None, hard=None)
         gap = np.abs(paths[:, :n] - route[None, 1:n + 1])
         near = ((gap[..., 0] < pp.CAR_LENGTH + RELEVANT) & (gap[..., 1] < pp.CAR_WIDTH + args.margin_y)).any(1)
         relevant |= set(cars[near].tolist())
+    # Also any car right beside us now (our lane or the next one), even if its guesses move away:
+    # a guess that wrongly moves a car out of our way is worth seeing.
+    us = sim.vehicle.position
+    for number, car in enumerate(c for c in sim.road.vehicles if c is not sim.vehicle):
+        if abs(car.position[0] - us[0]) < pp.CAR_LENGTH + RELEVANT and abs(car.position[1] - us[1]) < LANE_GAP:
+            relevant.add(number)
 
     return dict(why=why, relevant=relevant, brake_block=chosen["brake_block"],
                 ranking=ranking_line(moves[0], chosen, turned_down, frames))
@@ -415,7 +422,7 @@ class View:
         title = self.caption
         if d is not None and "why" in d:
             title += "\n" + d["why"]
-        if d is not None and "ranking" in d and SHOW_RANKING:
+        if d is not None and d.get("ranking") and SHOW_RANKING:
             title += "\n" + d["ranking"]
         ax.set_title(title, fontsize=12, loc="left")
         ax.set_xlabel("BLUE = us and our plan   COLOURED = cars that matter, with their guessed paths "
@@ -603,7 +610,16 @@ def film(layout: int, episode: dict, args, last: int, simple: bool = False, unti
                         f"Does now: {PLAIN[recorded].upper()}")
 
             view.caption = caption(simple_safety_words(args, clear, no_brake))
-            if view.recording:
+            if view.recording and sim.vehicle.impact is not None:
+                # The simulator has already registered the collision (it shows next frame). Copies of our car would
+                # inherit it, so their distances mean nothing here: say so instead of explaining the plan.
+                view.decision.update(why="The simulator has already found the cars will touch within 0.2 s, whatever the move: the reasons are in the frames before",
+                                     ranking="", relevant=explain(sim, paths, cars, probs, moves, view.decision["plan"],
+                                                                  args, weights, hard)["relevant"])
+                view.caption = f"{when}   {sim.vehicle.speed:.0f} m/s   COLLISION LOCKED IN"
+                for _ in range(1 + DECISION_HOLD * 3):
+                    view.draw_simple()
+            elif view.recording:
                 view.decision.update(explain(sim, paths, cars, probs, moves, view.decision["plan"], args, weights, hard))
                 if no_brake and view.decision.get("brake_block") is not None:
                     view.caption = caption("clear of every guess, but " + brake_reason(view.decision["brake_block"]))
